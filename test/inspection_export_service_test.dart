@@ -5,9 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:view_source_vibe/services/derive/network_quiet.dart';
 import 'package:view_source_vibe/models/html_file.dart';
 import 'package:view_source_vibe/models/inspection/browser_snapshot.dart';
+import 'package:view_source_vibe/services/derive/inspection_summary.dart';
 import 'package:view_source_vibe/services/html_service.dart';
 import 'package:view_source_vibe/services/inspection_store.dart';
 import 'package:view_source_vibe/services/inspection_export_service.dart';
+import 'package:view_source_vibe/models/inspection/observed.dart';
+import 'package:view_source_vibe/models/inspection/page_layout.dart';
+import 'fixtures/inspection/builders.dart' as fx;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -62,6 +66,30 @@ void main() {
       }
     });
 
+    test('the package carries the summary', () async {
+      final service = HtmlService();
+      await service.loadFile(
+        HtmlFile(
+          name: 'example.html',
+          path: 'https://example.com',
+          content: '<!doctype html><html><head><title>Example</title></head>'
+              '<body>Hello</body></html>',
+          lastModified: DateTime.utc(2026, 4, 29),
+          size: 82,
+          isUrl: true,
+        ),
+      );
+      final archive = ZipDecoder()
+          .decodeBytes(InspectionExportService().buildPackageBytes(service));
+      final json = jsonDecode(utf8.decode(
+              archive.findFile('analysis/summary.json')!.content as List<int>))
+          as Map<String, dynamic>;
+      expect((json['facts'] as Map).keys, containsAll(summaryFactKeys));
+      final report =
+          utf8.decode(archive.findFile('report.html')!.content as List<int>);
+      expect(report, contains('<h2>Key findings</h2>'));
+    });
+
     test(
         'adds the raw browser payload as debug/browser-payload.json and '
         'prints unknown sizes as unknown', () async {
@@ -95,6 +123,30 @@ void main() {
       expect(row['transfer'].containsKey('value'), isFalse);
       final report = utf8.decode(archive.findFile('report.html')!.readBytes()!);
       expect(report, contains('unknown'));
+    });
+
+    test('techniques.json: status of the call checks and the findings',
+        () async {
+      final htmlService = HtmlService();
+      await htmlService.loadFile(HtmlFile(
+        name: 'example.html',
+        path: 'https://example.com',
+        content: '<html></html>',
+        lastModified: DateTime.utc(2026, 4, 29),
+        size: 13,
+        isUrl: true,
+      ));
+      final bytes = InspectionExportService().buildPackageBytes(htmlService);
+      final archive = ZipDecoder().decodeBytes(bytes);
+      final text =
+          utf8.decode(archive.findFile('analysis/techniques.json')!.readBytes()!);
+      final json = jsonDecode(text) as Map<String, dynamic>;
+      expect(json['callChecks']['status'], 'unavailable');
+      expect(json['callChecks']['detail'], 'Run a fresh load to check');
+      expect(json['findings'], isEmpty);
+      expect(json['notChecked'], isEmpty);
+      expect(json['hostnameCheck']['status'], isA<String>());
+      expect(json['complete'], isFalse);
     });
 
     test('no debug payload without a browser sync', () async {
@@ -161,6 +213,128 @@ void main() {
           .decode(archive.findFile('debug/browser-payload.json')!.readBytes()!);
       expect(text, isNot(contains('hunter2')));
       expect(text, contains('24'));
+    });
+
+    test('the export has the structure', () {
+      final store = InspectionStore();
+      final gen = store.beginUrl(Uri.parse('https://example.com/'));
+      store.applyLayout(
+          gen,
+          const Present(
+              PageLayout(
+                  viewportWidth: 400,
+                  viewportHeight: 800,
+                  width: 400,
+                  height: 1200,
+                  totalBlocks: 2,
+                  blocks: [
+                    LayoutBlock(
+                        tag: 'header',
+                        role: '',
+                        id: 'top',
+                        classes: 'bar',
+                        src: '',
+                        text: '',
+                        x: 0,
+                        y: 0,
+                        width: 400,
+                        height: 80,
+                        depth: 1,
+                        descendants: 4,
+                        kind: LayoutKind.landmark,
+                        fixed: false),
+                    LayoutBlock(
+                        tag: 'h1',
+                        role: '',
+                        id: '',
+                        classes: '',
+                        src: '',
+                        text: 'Hello',
+                        x: 0,
+                        y: 100,
+                        width: 400,
+                        height: 30,
+                        depth: 2,
+                        descendants: 0,
+                        kind: LayoutKind.heading,
+                        fixed: false),
+                  ]),
+              source: DataSource.browser));
+      final htmlService = HtmlService(store: store);
+      addTearDown(htmlService.dispose);
+      final archive = ZipDecoder().decodeBytes(
+          InspectionExportService().buildPackageBytes(htmlService));
+      final json = jsonDecode(utf8.decode(
+              archive.findFile('analysis/structure.json')!.readBytes()!))
+          as Map<String, dynamic>;
+      expect(json['status'], 'present');
+      final v = json['value'] as Map<String, dynamic>;
+      expect(v['page'], {'w': 400.0, 'h': 1200.0});
+      expect(v['totalBlocks'], 2);
+      expect((v['blocks'] as List).first['tag'], 'header');
+      expect((v['blocks'] as List).first['owner'], 'page');
+      expect(v['headings'], [
+        {'level': 1, 'text': 'Hello'}
+      ]);
+    });
+
+    group('source/diff.patch', () {
+      Map<String, dynamic> manifestAndFiles(
+          String? serverText, String? domText, Set<String> names) {
+        final store = InspectionStore();
+        final gen = store.beginUrl(Uri.parse('https://example.com/'));
+        if (serverText != null) {
+          store.applyServer(
+              gen,
+              fx.server(fx.serverSnapshot(
+                  url: 'https://example.com/',
+                  hops: [fx.hop('https://example.com/', 200)],
+                  body: serverText)));
+        }
+        if (domText != null) {
+          store.applyBrowser(gen,
+              fx.browserSnapshot(url: 'https://example.com/', dom: domText));
+        }
+        final htmlService = HtmlService(store: store);
+        addTearDown(htmlService.dispose);
+        final archive = ZipDecoder().decodeBytes(
+            InspectionExportService().buildPackageBytes(htmlService));
+        names.addAll(archive.files.map((f) => f.name));
+        return jsonDecode(
+                utf8.decode(archive.findFile('manifest.json')!.readBytes()!))
+            as Map<String, dynamic>;
+      }
+
+      test('a real diff is written and the manifest says present', () {
+        final names = <String>{};
+        final m = manifestAndFiles('a\nb\nc\n', 'a\nX\nb\nc\n', names);
+        expect(names, contains('source/diff.patch'));
+        expect(m['diff'], {'status': 'present'});
+      });
+
+      test('too many changed lines: no file, manifest says why', () {
+        final names = <String>{};
+        final a = List.generate(3000, (i) => 'a$i').join('\n');
+        final b = List.generate(3000, (i) => 'b$i').join('\n');
+        final m = manifestAndFiles(a, b, names);
+        expect(names, isNot(contains('source/diff.patch')));
+        expect(m['diff'], {
+          'status': 'unavailable',
+          'reason': 'exceedsLimit',
+          'detail': 'more than 2000 changed lines',
+        });
+      });
+
+      test('without both sources the diff is not applicable', () {
+        final names = <String>{};
+        final m = manifestAndFiles('a\n', null, names);
+        expect(names, isNot(contains('source/diff.patch')));
+        expect(m['diff'], {
+          'status': 'unavailable',
+          'reason': 'notApplicable',
+          'detail': 'no server source and browser DOM to compare',
+        });
+      });
     });
   });
 }

@@ -4,9 +4,11 @@ import 'package:provider/provider.dart';
 import 'package:view_source_vibe/services/html_service.dart';
 import 'package:view_source_vibe/services/inspection_export_service.dart';
 import 'package:view_source_vibe/services/unified_sharing_service.dart';
+import 'package:view_source_vibe/widgets/share_package_dialog.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:view_source_vibe/models/inspection/file_snapshot.dart';
 import 'package:view_source_vibe/services/collectors/file_loader.dart';
+import 'package:view_source_vibe/screens/batch_screen.dart';
 import 'package:view_source_vibe/screens/settings_screen.dart';
 import 'package:universal_io/io.dart';
 import 'package:flutter/services.dart';
@@ -188,6 +190,7 @@ class Toolbar extends StatelessWidget {
     try {
       final exportService = InspectionExportService();
       if (Platform.isIOS || Platform.isAndroid) {
+        if (!await confirmSharePackage(context)) return;
         final file =
             await exportService.createShareableInspectionPackage(htmlService);
         await UnifiedSharingService.shareFile(
@@ -258,6 +261,12 @@ class Toolbar extends StatelessWidget {
                   hasFile ? () => _exportInspectionPackage(context) : null,
             );
           },
+        ),
+        IconButton(
+          icon: const Icon(CupertinoIcons.list_bullet),
+          tooltip: 'Batch…',
+          onPressed: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const BatchScreen())),
         ),
         IconButton(
           icon: const Icon(CupertinoIcons.gear),

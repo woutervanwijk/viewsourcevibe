@@ -10,6 +10,7 @@ import 'package:view_source_vibe/services/html_service.dart';
 import 'package:view_source_vibe/models/app_tab.dart';
 import 'package:view_source_vibe/models/html_file.dart';
 import 'package:view_source_vibe/widgets/source_viewer.dart';
+import 'package:view_source_vibe/widgets/batch_banner.dart';
 import 'package:view_source_vibe/widgets/toolbar.dart';
 import 'package:view_source_vibe/widgets/url_input.dart';
 import 'package:view_source_vibe/widgets/metadata_view.dart';
@@ -18,9 +19,11 @@ import 'package:view_source_vibe/widgets/services_view.dart';
 import 'package:view_source_vibe/widgets/media_view.dart';
 import 'package:view_source_vibe/widgets/privacy_view.dart';
 import 'package:view_source_vibe/widgets/probe_views.dart';
+import 'package:view_source_vibe/widgets/permissions_view.dart';
 import 'package:view_source_vibe/widgets/request_timeline_view.dart';
 import 'package:view_source_vibe/widgets/sovereignty_view.dart';
 import 'package:view_source_vibe/widgets/dom_tree_view.dart';
+import 'package:view_source_vibe/widgets/structure_view.dart';
 import 'package:view_source_vibe/widgets/keep_alive_wrapper.dart';
 import 'package:view_source_vibe/widgets/browser_view.dart';
 import 'package:view_source_vibe/widgets/reader_view.dart';
@@ -273,19 +276,11 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     });
   }
 
-  Future<void> _handleRefresh() async {
-    final htmlService = Provider.of<HtmlService>(context, listen: false);
-    await htmlService.refresh(switchToTab: _tabController.index);
-  }
-
-  Widget _buildRefreshable(Widget child, String tag) {
+  Widget _buildTabPage(Widget child, String tag) {
     final page = TabPageWrapper(
       tag: tag,
       focusNode: _tabFocusNode(tag),
-      child: RefreshIndicator(
-        onRefresh: _handleRefresh,
-        child: child,
-      ),
+      child: child,
     );
     // Analysis tabs get the disclaimer; browser, reader, source and DOM tree
     // show the page itself.
@@ -310,31 +305,28 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildScrollableRefreshable(Widget child, String tag,
+  Widget _buildScrollableTabPage(Widget child, String tag,
       {bool hasScrollBody = true, bool useSliverToBoxAdapter = false}) {
     return TabPageWrapper(
       tag: tag,
       focusNode: _tabFocusNode(tag),
-      child: RefreshIndicator(
-        onRefresh: _handleRefresh,
-        child: CustomScrollView(
-          shrinkWrap: false,
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            if (useSliverToBoxAdapter)
-              SliverToBoxAdapter(child: child)
-            else if (hasScrollBody)
-              SliverFillRemaining(
-                hasScrollBody: true,
-                child: child,
-              )
-            else
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: child,
-              ),
-          ],
-        ),
+      child: CustomScrollView(
+        shrinkWrap: false,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          if (useSliverToBoxAdapter)
+            SliverToBoxAdapter(child: child)
+          else if (hasScrollBody)
+            SliverFillRemaining(
+              hasScrollBody: true,
+              child: child,
+            )
+          else
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: child,
+            ),
+        ],
       ),
     );
   }
@@ -347,7 +339,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final sourceView = currentFile != null
         ? KeepAliveWrapper(
             key: const ValueKey('tab_source'),
-            child: _buildRefreshable(
+            child: _buildTabPage(
               SourceViewer(
                 key: const ValueKey('file_viewer_source'),
                 file: currentFile,
@@ -355,7 +347,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               'source',
             ),
           )
-        : _buildScrollableRefreshable(
+        : _buildScrollableTabPage(
             Center(
                 key: const ValueKey('tab_source_empty'),
                 child: htmlService.isLoading
@@ -370,7 +362,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       focusNode: _tabFocusNode('browser'),
       isBrowserTab: true,
       child: KeepAliveWrapper(
-        child: _buildRefreshable(
+        child: _buildTabPage(
           (currentFile != null &&
                       (currentFile.isUrl ||
                           isHtmlOrXml ||
@@ -395,7 +387,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
     final readerView = KeepAliveWrapper(
       key: const ValueKey('tab_reader'),
-      child: _buildRefreshable(
+      child: _buildTabPage(
         ReaderView(
           gestureRecognizers: {
             Factory<VerticalDragGestureRecognizer>(
@@ -409,7 +401,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
     Widget page(AppTab tab, Widget view) => KeepAliveWrapper(
         key: ValueKey('tab_${tab.tag}'),
-        child: _buildRefreshable(view, tab.tag));
+        child: _buildTabPage(view, tab.tag));
 
     return [
       for (final tab in _tabs)
@@ -419,6 +411,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           AppTab.media => page(tab, const MediaView()),
           AppTab.services => page(tab, const ServicesView()),
           AppTab.reader => readerView,
+          AppTab.structure => page(tab, const StructureView()),
           AppTab.domTree => page(tab, const DomTreeView()),
           AppTab.source => sourceView,
           AppTab.size => page(tab, const PageSizeView()),
@@ -428,6 +421,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           AppTab.privacy => page(tab, const PrivacyView()),
           AppTab.sovereignty => page(tab, const SovereigntyView()),
           AppTab.security => page(tab, const ProbeSecurityView()),
+          AppTab.permissions => page(tab, const PermissionsView()),
           AppTab.cookies => page(tab, const ProbeCookiesView()),
         },
     ];
@@ -537,6 +531,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               child: Column(
                 children: [
                   UrlInput(key: urlInputKey),
+                  const BatchBanner(),
                   _buildTabGroupBar(context),
                   const Divider(height: 1),
                   Expanded(

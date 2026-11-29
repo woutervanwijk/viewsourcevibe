@@ -136,6 +136,15 @@ void main() {
       final html = wrapInReaderTemplate(article, dark: false, baseUrl: null);
       expect(html, contains('Jane Doe · Example · 5 min read'));
     });
+
+    test('the reader page forbids scripts', () {
+      final html = wrapInReaderTemplate(article,
+          dark: false, baseUrl: 'https://a.test/');
+      const csp = '<meta http-equiv="Content-Security-Policy" '
+          'content="script-src \'none\'; object-src \'none\'">';
+      expect(html, contains(csp));
+      expect(html.indexOf(csp), lessThan(html.indexOf('<base ')));
+    });
   });
 
   group('ReaderService extraction and staleness', () {
@@ -210,11 +219,11 @@ void main() {
 
       await service.loadFile(_htmlUrlFile());
 
-      // Page: Browser, Metadata, Media, Services, Reader; Code: DOM Tree,
-      // Source.
+      // Page: Browser, Metadata, Media, Services, Reader; Code: Structure,
+      // DOM Tree, Source.
       expect(service.browserTabIndex, 0);
       expect(service.readerTabIndex, 4);
-      expect(service.sourceTabIndex, 6);
+      expect(service.sourceTabIndex, 7);
     });
 
     test('the layout does not depend on the browser-first setting', () async {
@@ -226,7 +235,7 @@ void main() {
 
       expect(service.browserTabIndex, 0);
       expect(service.readerTabIndex, 4);
-      expect(service.sourceTabIndex, 6);
+      expect(service.sourceTabIndex, 7);
     });
 
     test('non-HTML files have no Reader tab offset', () async {

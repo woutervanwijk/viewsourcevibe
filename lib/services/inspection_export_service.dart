@@ -7,7 +7,10 @@ import 'package:view_source_vibe/models/html_file.dart';
 import 'package:view_source_vibe/models/inspection/browser_snapshot.dart';
 import 'package:view_source_vibe/models/inspection/observed.dart';
 import 'package:view_source_vibe/models/inspection/page_inspection.dart';
+import 'package:view_source_vibe/models/inspection/technique_signals.dart';
+import 'package:view_source_vibe/services/cname_cloaking_service.dart';
 import 'package:view_source_vibe/services/derive/cookies_view.dart';
+import 'package:view_source_vibe/services/derive/inspection_summary.dart';
 import 'package:view_source_vibe/services/derive/metadata_view.dart';
 import 'package:view_source_vibe/services/derive/observed_text.dart';
 import 'package:view_source_vibe/services/derive/probe_general.dart';
@@ -18,9 +21,12 @@ import 'package:view_source_vibe/services/html_service.dart';
 import 'package:view_source_vibe/services/detection/engine.dart';
 import 'package:view_source_vibe/services/inspection_export_data.dart';
 import 'package:view_source_vibe/services/observed_json.dart';
+import 'package:view_source_vibe/services/report_css.dart';
+import 'package:view_source_vibe/utils/line_diff.dart';
 
 class InspectionExportService {
   static const int packageFormatVersion = 1;
+  static const int _maxDiffChanges = 2000;
 
   Future<File> exportCurrentInspection(HtmlService htmlService) async {
     final bytes = buildPackageBytes(htmlService);
@@ -116,8 +122,37 @@ class InspectionExportService {
     final localFileText = target is FileTarget && !target.file.isBinary
         ? target.file.text.text
         : null;
-    final diff =
-        serverSource != null && dom != null ? _lineDiff(serverSource, dom) : '';
+    final diff = serverSource != null && dom != null
+        ? unifiedDiff(serverSource, dom,
+            fromName: 'source/server.html',
+            toName: 'source/browser-dom.html',
+            maxChanges: _maxDiffChanges)
+        : null;
+    // No diff file when the texts match line for line or differ too much.
+    final sameLines = serverSource != null &&
+        dom != null &&
+        const LineSplitter().convert(serverSource).join('\n') ==
+            const LineSplitter().convert(dom).join('\n');
+    manifest['diff'] = diff != null
+        ? {'status': 'present'}
+        : serverSource == null || dom == null
+            ? {
+                'status': 'unavailable',
+                'reason': 'notApplicable',
+                'detail': 'no server source and browser DOM to compare',
+              }
+            : sameLines
+                ? {
+                    'status': 'unavailable',
+                    'reason': 'notApplicable',
+                    'detail':
+                        'server source and browser DOM have the same lines',
+                  }
+                : {
+                    'status': 'unavailable',
+                    'reason': 'exceedsLimit',
+                    'detail': 'more than $_maxDiffChanges changed lines',
+                  };
 
     final general = htmlService.generalView;
     final security = htmlService.securityView;
@@ -148,14 +183,33 @@ class InspectionExportService {
       'checked': detections.sources.line,
       'value': [for (final d in detections.detections) d.toMap()],
     });
+    final techniques = htmlService.techniquesView;
+    final techniquesJson = unlessBlocked({
+      // Whether the fresh-load checks ran, not their raw counts.
+      'callChecks': observedJson<TechniqueSignals>(
+          p.freshTechniques, (_) => 'measured',
+          source: DataSource.browser),
+      // Whether the hostname check ran; the hosts are in `findings` only.
+      'hostnameCheck': observedJson<CloakingResult>(
+          htmlService.cnameCloaking, (_) => 'checked',
+          source: DataSource.server),
+      'findings': [for (final f in techniques.findings) f.toJson()],
+      'notChecked': techniques.notChecked,
+      'complete': techniques.complete,
+    });
+    final structureJson = unlessBlocked(
+        InspectionExportData.structure(htmlService.structureView));
     final sovereigntyJson = observedJson(sovereignty, (r) => r.toJson(),
         source: DataSource.server, provenance: Provenance.derived);
+
+    final summary = htmlService.summary;
 
     addJson('manifest.json', manifest);
     addString(
       'report.html',
       _buildHtmlReport(
         manifest: manifest,
+        summary: summary,
         general: general,
         security: security,
         cookies: cookies,
@@ -170,6 +224,7 @@ class InspectionExportService {
         weightJson: weightJson,
         hasServerSource: serverSource != null,
         hasBrowserSource: dom != null,
+        hasDiff: diff != null,
       ),
     );
 
@@ -178,7 +233,7 @@ class InspectionExportService {
     if (localFileText != null) {
       addString('source/local-file.txt', localFileText);
     }
-    if (diff.isNotEmpty) addString('source/diff.patch', diff);
+    if (diff != null) addString('source/diff.patch', diff);
 
     addJson('network/probe.json', probeJson);
     addJson('network/browser-probe.json', browserJson);
@@ -187,11 +242,15 @@ class InspectionExportService {
     addJson('network/redirects.json', redirectsJson);
     addJson('network/timeline.json', timelineJson);
     addJson('analysis/sovereignty.json', sovereigntyJson);
+    addJson('analysis/techniques.json', techniquesJson);
+    addJson('analysis/summary.json', summary.toJson());
 
     addJson('analysis/metadata.json', metadataJson);
     addJson('analysis/detections.json', detectionsJson);
     addJson('analysis/security-scorecard.json', scorecardJson);
     addJson('analysis/certificate.json', certificateJson);
+    addJson('analysis/permissions.json',
+        InspectionExportData.permissions(htmlService.permissionsView));
     addJson('analysis/robots-sitemap.json', robotsJson);
     addJson(
         'analysis/structured-data.json',
@@ -199,6 +258,7 @@ class InspectionExportService {
             metadata, (m) => m.data['structuredData'] ?? const [],
             source: DataSource.browser)));
     addJson('analysis/page-weight.json', weightJson);
+    addJson('analysis/structure.json', structureJson);
 
     // The raw collector payload of the last sync, so real-device fixtures can
     // be recorded later. Cookie and storage values are redacted (R22).
@@ -259,7 +319,11 @@ class InspectionExportService {
           if (items is List) {
             a['items'] = [
               for (final i in items)
-                if (i is Map) {'k': i['k'], 'bytes': _bytes(i['v'])}
+                if (i is Map)
+                  {
+                    'k': i['k'],
+                    'bytes': i['b'] is num ? i['b'] : _bytes(i['v'])
+                  }
             ];
           }
           st['$area'] = a;
@@ -281,7 +345,7 @@ class InspectionExportService {
   }
 
   static String _packageFilename(String source) {
-    final slug = _slugFor(source);
+    final slug = inspectionSlug(source);
     final stamp = DateTime.now()
         .toUtc()
         .toIso8601String()
@@ -313,6 +377,7 @@ class InspectionExportService {
 
   static String _buildHtmlReport({
     required Map<String, dynamic> manifest,
+    required InspectionSummary summary,
     required Observed<GeneralModel> general,
     required Observed<SecurityModel> security,
     required Observed<CookiesModel> cookies,
@@ -327,6 +392,7 @@ class InspectionExportService {
     required Map<String, Object?> weightJson,
     required bool hasServerSource,
     required bool hasBrowserSource,
+    required bool hasDiff,
   }) {
     final source = manifest['source'] as Map<String, Object?>;
     String observedText(Object? o) {
@@ -486,13 +552,22 @@ class InspectionExportService {
     ${_metricCard('App request status', status == null ? unknownText(general) : _obs(status, (s) => s.finalStatusText))}
   </section>
 
+  <h2>Key findings</h2>
+  ${summary.findings.isEmpty ? '<div class="card muted">No findings from the checks that ran.</div>' : _table([
+          for (final f in summary.findings)
+            [
+              f.severity.label,
+              f.title
+            ]
+        ], ['Severity', 'Finding'])}
+
   <h2>Included Files</h2>
   <div class="card">
     ${_pill('manifest.json')}
     ${_pill('report.html')}
     ${_pill('source/browser-dom.html', enabled: hasBrowserSource)}
     ${_pill('source/server.html', enabled: hasServerSource)}
-    ${_pill('source/diff.patch', enabled: hasServerSource && hasBrowserSource)}
+    ${_pill('source/diff.patch', enabled: hasDiff)}
     ${_pill('network/*.json')}
     ${_pill('analysis/*.json')}
   </div>
@@ -571,31 +646,8 @@ class InspectionExportService {
 </main>
 </body>
 </html>'''
-        .replaceFirst('CSS_PLACEHOLDER', _reportCss);
+        .replaceFirst('CSS_PLACEHOLDER', reportCss);
   }
-
-  static const _reportCss = r'''<style>
-    body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1f2937; background: #f8fafc; }
-    main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 48px; }
-    h1 { margin: 0 0 6px; font-size: 28px; }
-    h2 { margin: 28px 0 12px; font-size: 18px; }
-    h3 { margin: 18px 0 10px; font-size: 15px; }
-    a { color: #0369a1; }
-    .muted { color: #64748b; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-    .card { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; }
-    .label { display: block; color: #64748b; font-size: 12px; }
-    .value { font-weight: 650; overflow-wrap: anywhere; }
-    table { width: 100%; border-collapse: collapse; background: white; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
-    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
-    th { background: #eef2f7; font-size: 12px; color: #475569; }
-    tr:last-child td { border-bottom: 0; }
-    code { background: #e2e8f0; padding: 2px 5px; border-radius: 4px; }
-    .pill { display: inline-block; padding: 2px 8px; border: 1px solid #cbd5e1; border-radius: 999px; margin: 2px 4px 2px 0; background: #fff; }
-    details { background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; margin-top: 12px; }
-    summary { cursor: pointer; font-weight: 650; }
-    pre { overflow: auto; white-space: pre-wrap; word-break: break-word; background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 12px; }
-  </style>''';
 
   static List<List<String>> _metadataSummary(Map<String, dynamic> metadata) {
     const keys = [
@@ -751,41 +803,21 @@ class InspectionExportService {
     return const JsonEncoder.withIndent('  ').convert(_jsonSafe(value));
   }
 
-  static String _lineDiff(String? before, String after) {
-    if (before == null || before.isEmpty || after.isEmpty || before == after) {
-      return '';
-    }
-    final a = const LineSplitter().convert(before);
-    final b = const LineSplitter().convert(after);
-    final buffer = StringBuffer()
-      ..writeln('--- source/server.html')
-      ..writeln('+++ source/browser-dom.html');
-    final max = a.length > b.length ? a.length : b.length;
-    for (var i = 0; i < max; i++) {
-      final left = i < a.length ? a[i] : null;
-      final right = i < b.length ? b[i] : null;
-      if (left == right) continue;
-      buffer.writeln('@@ line ${i + 1} @@');
-      if (left != null) buffer.writeln('-$left');
-      if (right != null) buffer.writeln('+$right');
-    }
-    return buffer.toString();
-  }
-
-  static String _slugFor(String value) {
-    final candidate = Uri.tryParse(value);
-    final source = candidate?.host.isNotEmpty == true
-        ? candidate!.host + candidate.path
-        : path.basename(value);
-    final slug = source
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-+|-+$'), '');
-    if (slug.isEmpty) return 'inspection';
-    return slug.length > 64 ? slug.substring(0, 64) : slug;
-  }
-
   static String _escape(Object? value) {
     return const HtmlEscape().convert(value?.toString() ?? '');
   }
+}
+
+/// File-name-safe slug (`[a-z0-9-]`) for a URL or file name.
+String inspectionSlug(String value) {
+  final candidate = Uri.tryParse(value);
+  final source = candidate?.host.isNotEmpty == true
+      ? candidate!.host + candidate.path
+      : path.basename(value);
+  final slug = source
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+  if (slug.isEmpty) return 'inspection';
+  return slug.length > 64 ? slug.substring(0, 64) : slug;
 }

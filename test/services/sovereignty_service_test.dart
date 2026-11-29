@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:view_source_vibe/models/inspection/observed.dart';
@@ -119,6 +121,60 @@ void main() {
     });
   });
 
+  group('RIPEstat and anycast', () {
+    test('RIPEstat URLs name the app', () {
+      expect(
+          SovereigntyService.ripeUrl('prefix-overview', '1.2.3.4'),
+          'https://stat.ripe.net/data/prefix-overview/data.json'
+          '?resource=1.2.3.4&sourceapp=viewsourcevibe');
+    });
+
+    test('a non-200 response is drained so the shared client stays usable',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      var calls = 0;
+      server.listen((req) async {
+        calls++;
+        if (calls == 1) {
+          req.response.statusCode = 429;
+          req.response.write('slow down' * 1000);
+        } else {
+          req.response.write(jsonEncode({'ok': true}));
+        }
+        await req.response.close();
+      });
+      final client = HttpClient()..maxConnectionsPerHost = 1;
+      addTearDown(() async {
+        client.close(force: true);
+        await server.close(force: true);
+      });
+      final url = 'http://127.0.0.1:${server.port}/x';
+      expect(await SovereigntyService.fetchJsonWith(client, url), isNull);
+      expect(await SovereigntyService.fetchJsonWith(client, url), {'ok': true});
+    });
+
+    test('anycast hosts do not count as located', () {
+      final checks = SovereigntyService.residencyChecks([
+        HostInfo('a.nl')
+          ..requests = 3
+          ..ipCountry = 'NL',
+        HostInfo('cdn.example')
+          ..requests = 5
+          ..ipCountry = 'US'
+          ..anycast = true,
+      ], null, eu);
+      final c = checks.firstWhere(
+          (c) => c.title == 'Requests served from the site\'s jurisdiction');
+      expect(c.evidence, contains('100% in'));
+      expect(c.evidence, contains('of 3 located requests'));
+      expect(
+          c.evidence,
+          contains(
+              '1 host(s) on an anycast CDN (location depends on the visitor)'));
+      expect(HostInfo('x').toJson()['anycast'], false);
+    });
+  });
+
   group('DNS wire format', () {
     test('builds a query', () {
       final q = SovereigntyService.buildDnsQuery('nos.nl', 2);
@@ -150,6 +206,21 @@ void main() {
         0, 0, 0, // preference 0, exchange "."
       ]);
       expect(SovereigntyService.parseDnsRecords(data, 15), isEmpty);
+    });
+
+    test('CNAME answers (type 5) are lower-case host names without the dot',
+        () {
+      // metrics.shop.test CNAME Shop.SC.Omtrdc.net.
+      final data = Uint8List.fromList([
+        0, 0, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0,
+        7, 109, 101, 116, 114, 105, 99, 115, 4, 115, 104, 111, 112, 4, 116,
+        101, 115, 116, 0, 0, 5, 0, 1, // question
+        0xC0, 0x0C, 0, 5, 0, 1, 0, 0, 0, 60, 0, 0x14, // answer header
+        4, 83, 104, 111, 112, 2, 83, 67, 6, 79, 109, 116, 114, 100, 99, 3,
+        110, 101, 116, 0,
+      ]);
+      expect(SovereigntyService.parseDnsRecords(data, 5),
+          ['shop.sc.omtrdc.net']);
     });
 
     test('tolerates garbage', () {

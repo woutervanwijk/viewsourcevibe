@@ -3,7 +3,10 @@ import 'dart:typed_data';
 import 'browser_snapshot.dart';
 import 'file_snapshot.dart';
 import 'observed.dart';
+import 'page_layout.dart';
+import 'permission_request.dart';
 import 'server_snapshot.dart';
+import 'technique_signals.dart';
 
 /// [PageInspection.freshLoad] before the user asked for one.
 const kFreshLoadNotMeasured = Unavailable<BrowserSnapshot>(
@@ -12,6 +15,10 @@ const kFreshLoadNotMeasured = Unavailable<BrowserSnapshot>(
 /// No screenshot (yet) of a load.
 const kNoScreenshot =
     Unavailable<Uint8List>(UnavailableReason.notApplicable, 'no screenshot');
+
+/// [PageInspection.layout] before the browser measured it.
+const kLayoutNotMeasured =
+    Unavailable<PageLayout>(UnavailableReason.notApplicable, 'not measured yet');
 
 /// What is being inspected.
 sealed class InspectionTarget {
@@ -67,6 +74,10 @@ class PageInspection {
   /// screen, wait for a quiet network), only when the user asks for it.
   final Observed<BrowserSnapshot> freshLoad;
 
+  /// What the page called during the fresh load (fingerprinting and similar).
+  /// Only the fresh load is instrumented, never the live browser.
+  final Observed<TechniqueSignals> freshTechniques;
+
   /// The app's own size lookups for [freshLoad] (see [resourceEstimates]).
   final Map<String, Observed<int>> freshEstimates;
 
@@ -74,6 +85,12 @@ class PageInspection {
   /// it settled; the off-screen fresh load before it closed).
   final Observed<Uint8List> liveScreenshot;
   final Observed<Uint8List> freshScreenshot;
+
+  /// The boxes of the live page (Structure tab).
+  final Observed<PageLayout> layout;
+
+  /// Native permission requests the page made (all denied), oldest first.
+  final List<PermissionRequestEvent> permissionRequests;
 
   const PageInspection({
     required this.generation,
@@ -87,9 +104,12 @@ class PageInspection {
     this.primaryDocumentPreference,
     this.browserSettled = false,
     this.freshLoad = kFreshLoadNotMeasured,
+    this.freshTechniques = kTechniquesNotMeasured,
     this.freshEstimates = const {},
     this.liveScreenshot = kNoScreenshot,
     this.freshScreenshot = kNoScreenshot,
+    this.layout = kLayoutNotMeasured,
+    this.permissionRequests = const [],
   });
 
   const PageInspection.empty()
@@ -108,9 +128,12 @@ class PageInspection {
         primaryDocumentPreference = null,
         browserSettled = false,
         freshLoad = kFreshLoadNotMeasured,
+        freshTechniques = kTechniquesNotMeasured,
         freshEstimates = const {},
         liveScreenshot = kNoScreenshot,
-        freshScreenshot = kNoScreenshot;
+        freshScreenshot = kNoScreenshot,
+        layout = kLayoutNotMeasured,
+        permissionRequests = const [];
 
   PageInspection copyWith({
     Observed<ServerSnapshot>? server,
@@ -122,9 +145,12 @@ class PageInspection {
     Object? primaryDocumentPreference = _keep,
     bool? browserSettled,
     Observed<BrowserSnapshot>? freshLoad,
+    Observed<TechniqueSignals>? freshTechniques,
     Map<String, Observed<int>>? freshEstimates,
     Observed<Uint8List>? liveScreenshot,
     Observed<Uint8List>? freshScreenshot,
+    Observed<PageLayout>? layout,
+    List<PermissionRequestEvent>? permissionRequests,
   }) =>
       PageInspection(
         generation: generation,
@@ -140,9 +166,12 @@ class PageInspection {
             : primaryDocumentPreference as DataSource?,
         browserSettled: browserSettled ?? this.browserSettled,
         freshLoad: freshLoad ?? this.freshLoad,
+        freshTechniques: freshTechniques ?? this.freshTechniques,
         freshEstimates: freshEstimates ?? this.freshEstimates,
         liveScreenshot: liveScreenshot ?? this.liveScreenshot,
         freshScreenshot: freshScreenshot ?? this.freshScreenshot,
+        layout: layout ?? this.layout,
+        permissionRequests: permissionRequests ?? this.permissionRequests,
       );
 
   bool _has(DataSource s) => switch (s) {

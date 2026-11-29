@@ -74,14 +74,15 @@ void main() {
       // Download size first, decoded next to it.
       expect(m.rows.first.size, 4096);
       expect(m.rows.first.sizeLabel, '4 KB');
-      expect(m.lighthouseNote, 'Verdict (this load): good (≤ 2,667 KB)');
+      expect(m.lighthouseNote, 'Verdict (this load): good (≤ 2,667 KB); includes estimates');
       expect(m.missingNote, isNull);
     });
 
     test('iOS: unknown sizes are counted and explained, never 0', () {
       final m = (derivePageSize(iosPartial()) as Present<PageSizeModel>).value;
       expect(m.weight.transferLowerBound, isTrue);
-      expect(m.weight.transferPrefix, '≥ ');
+      // The server document is only estimated: no browser size for it.
+      expect(m.weight.transferPrefix, '≥ ≈ ');
       expect(m.rowsWithoutSize, 1);
       expect(m.missingNote, contains('1 resource without size'));
       expect(m.missingNote, contains('cross-origin'));
@@ -99,7 +100,7 @@ void main() {
       expect(own.size, 2048);
       // A lower bound under the threshold only says "at least".
       expect(m.lighthouseNote,
-          'Verdict (this load): good (≤ 2,667 KB); the real total may be higher');
+          'Verdict (this load): good (≤ 2,667 KB); the real total may be higher, includes estimates');
     });
 
     test('sizeless rows sort last', () {
@@ -269,7 +270,7 @@ void main() {
 
     testWidgets('(b) iOS: lower bound, explained, no 0 KB', (tester) async {
       await show(tester, iosPartial());
-      expect(find.text('≥ 7 KB'), findsOneWidget);
+      expect(find.text('≥ ≈ 7 KB'), findsOneWidget);
       expect(find.text('≥ 2 KB'), findsOneWidget);
       expect(find.textContaining('1 resource without size'), findsOneWidget);
       expect(find.textContaining('size unknown'), findsWidgets);
@@ -303,25 +304,24 @@ void main() {
 
     testWidgets('(d) the lazy-content note shows for URLs only while the '
         'setting is off', (tester) async {
-      // Default: "Load lazy content" is off, so the note explains the
-      // totals may be underestimated.
+      // Default: "Scroll page once" is on, so no note.
       await show(tester, fullPage());
-      expect(find.textContaining('Load lazy content'), findsOneWidget);
-      expect(find.textContaining('may be underestimated'), findsOneWidget);
+      expect(find.textContaining('Scroll page once'), findsNothing);
 
-      // Setting on: no note.
+      // Setting off: the note explains the totals may be underestimated.
       service = makeService(seedStore(InspectionStore(), fullPage()));
       addTearDown(service.dispose);
       await pumpWithProviders(tester,
           service: service,
-          settings: AppSettings()..scrollToLoadLazy = true,
+          settings: AppSettings()..scrollThroughPage = false,
           child: const PageSizeView());
       await tester.pump();
-      expect(find.textContaining('Load lazy content'), findsNothing);
+      expect(find.textContaining('Scroll page once'), findsOneWidget);
+      expect(find.textContaining('may be underestimated'), findsOneWidget);
 
       // Local file: measured differently, no note either.
       await show(tester, localFile());
-      expect(find.textContaining('Load lazy content'), findsNothing);
+      expect(find.textContaining('Scroll page once'), findsNothing);
     });
 
     testWidgets('(d) a loading-progress tick does not rebuild', (tester) async {

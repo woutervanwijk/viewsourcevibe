@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:view_source_vibe/services/unified_sharing_service.dart';
+import 'package:view_source_vibe/utils/app_version.dart';
 import 'package:view_source_vibe/widgets/section_box.dart';
 import 'package:universal_io/io.dart';
 
@@ -14,6 +15,10 @@ class AboutScreen extends StatelessWidget {
     (
       Icons.code,
       'Source viewer: HTML, CSS, JS, XML, JSON with syntax highlighting, search, word wrap and beautify'
+    ),
+    (
+      Icons.dashboard_outlined,
+      'Structure: a wireframe of the rendered page, coloured by who owns each box'
     ),
     (Icons.account_tree_outlined, 'DOM Tree explorer'),
     (Icons.chrome_reader_mode, 'Reader mode and RSS/Atom feeds'),
@@ -41,6 +46,10 @@ class AboutScreen extends StatelessWidget {
     (
       Icons.timeline,
       'Network: request timeline, headers, cookies, probe and security (incl. TLS)'
+    ),
+    (
+      Icons.admin_panel_settings_outlined,
+      'Permissions: what the page may use, hands to embedded frames and stores on your device'
     ),
     (
       Icons.folder_open,
@@ -86,7 +95,7 @@ class AboutScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Web page explorer · Version 2.0.0',
+                    'Web page explorer · Version $kAppVersion',
                     textAlign: TextAlign.center,
                     style:
                         TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),

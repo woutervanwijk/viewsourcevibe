@@ -1,3 +1,4 @@
+import 'package:view_source_vibe/services/batch_runner.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -248,6 +249,9 @@ bool get _isDesktopPlatform {
 }
 
 void main() async {
+  // Release builds log nothing.
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
+
   // Initialize Flutter binding before any async operations
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -262,6 +266,17 @@ void main() async {
       'contributors, https://github.com/jkwakman/Open-Cookie-Database. '
       'Changes: converted to Dart source, categories mapped to this '
       "app's categories, entries added and overridden.\n\n$text",
+    );
+  });
+
+  LicenseRegistry.addLicense(() async* {
+    final text = await rootBundle
+        .loadString('assets/licenses/public-suffix-list-LICENSE.txt');
+    yield LicenseEntryWithLineBreaks(
+      ['Public Suffix List'],
+      'The same-site rules (lib/utils/public_suffix.g.dart) are derived from '
+      'the Public Suffix List, https://publicsuffix.org/. Changes: converted '
+      'to Dart source.\n\n$text',
     );
   });
 
@@ -331,6 +346,8 @@ void main() async {
       providers: [
         ChangeNotifierProvider.value(value: inspectionStore),
         ChangeNotifierProvider.value(value: htmlService),
+        ChangeNotifierProvider<BatchRunner>(
+            create: (_) => BatchRunner(HtmlServiceBatchTarget(htmlService))),
         ChangeNotifierProvider.value(value: readerService),
         ChangeNotifierProvider.value(value: appSettings),
         ChangeNotifierProvider.value(value: appStateService),

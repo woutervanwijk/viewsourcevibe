@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:view_source_vibe/models/inspection/browser_snapshot.dart';
 import 'package:view_source_vibe/models/inspection/observed.dart';
+import 'package:view_source_vibe/models/inspection/technique_signals.dart';
 import 'package:view_source_vibe/models/settings.dart';
 import 'package:view_source_vibe/services/collectors/fresh_load_measurer.dart';
 import 'package:view_source_vibe/services/derive/network_quiet.dart';
@@ -93,8 +94,9 @@ void main() {
     expect(m.policy, NetworkQuietPolicy.fresh);
     final page = (service.pageSize as Present<PageSizeModel>).value;
     final fresh = (page.fresh as Present<PageSizeModel>).value;
-    // 1000 + 9000 measured + 40000 own lookup (+ the server document).
-    expect(fresh.weight.estimatedTransfer, 40000);
+    // 1000 + 9000 measured + 40000 own lookup; the server document (14 B)
+    // is an estimate too.
+    expect(fresh.weight.estimatedTransfer, 40014);
     expect(fresh.weight.measuredTransfer, greaterThanOrEqualTo(10000));
     expect(page.lighthouseNote, startsWith('Verdict (fresh load)'));
     // The live load is untouched.
@@ -155,5 +157,48 @@ void main() {
     final f = store.current.freshLoad;
     expect(f, isA<Unavailable<BrowserSnapshot>>());
     expect((f as Unavailable).reason, UnavailableReason.unsupportedPlatform);
+  });
+
+  test('the fresh load stores the technique signals', () async {
+    final m = FakeMeasurer((url) async => FreshLoadRaw(
+        payload(
+            url: '$url', observer: [obs('https://a.test/app.js', tx: 1000)]),
+        techniques: '{"v":1,"canvas":[],"fonts":{"measureCalls":0,'
+            '"distinctFonts":0},"clipboardRead":1}'));
+    service = make(m);
+    await load('https://a.test/');
+    await service.measureFreshLoad();
+    final t = store.current.freshTechniques;
+    expect(t, isA<Present<TechniqueSignals>>());
+    expect((t as Present<TechniqueSignals>).value.clipboardRead, 1);
+  });
+
+  test('before a fresh load the signals are unavailable with the hint',
+      () async {
+    service = make(const NoFreshLoad());
+    await load('https://a.test/');
+    final t = store.current.freshTechniques as Unavailable<TechniqueSignals>;
+    expect(t.reason, UnavailableReason.notApplicable);
+    expect(t.detail, 'Run a fresh load to check');
+  });
+
+  test('pending while the load runs, unsupported where there is no browser',
+      () async {
+    final gate = Completer<FreshLoadRaw>();
+    service = make(FakeMeasurer((_) => gate.future));
+    await load('https://a.test/');
+    final run = service.measureFreshLoad();
+    await pumpEventQueue();
+    expect(store.current.freshTechniques, isA<Pending<TechniqueSignals>>());
+    gate.completeError(StateError('offline'));
+    await run;
+    expect(store.current.freshTechniques, isA<Failed<TechniqueSignals>>());
+    service.dispose();
+    store = InspectionStore();
+    service = make(const NoFreshLoad());
+    await load('https://a.test/');
+    await service.measureFreshLoad();
+    expect((store.current.freshTechniques as Unavailable).reason,
+        UnavailableReason.unsupportedPlatform);
   });
 }

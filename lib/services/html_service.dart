@@ -7,13 +7,15 @@ import 'package:view_source_vibe/services/site_data_cleaner.dart' as site_data;
 import 'package:re_highlight/re_highlight.dart';
 import 'package:re_editor/re_editor.dart';
 import 'dart:async';
-import 'dart:convert';
+import 'dart:io' show HttpClient;
+import 'dart:ui' as ui;
 import 'package:view_source_vibe/utils/code_beautifier.dart';
+import 'package:view_source_vibe/utils/descriptive_filename.dart';
 import 'package:view_source_vibe/utils/font_url.dart';
 import 'package:view_source_vibe/services/source_viewer_editor.dart';
-import 'package:view_source_vibe/services/probe_service.dart';
 import 'package:view_source_vibe/services/jurisdiction.dart';
 import 'package:view_source_vibe/services/sovereignty_service.dart';
+import 'package:view_source_vibe/services/cname_cloaking_service.dart';
 import 'package:view_source_vibe/services/file_type_detector.dart';
 import 'package:view_source_vibe/services/app_state_service.dart';
 import 'package:view_source_vibe/models/settings.dart';
@@ -25,9 +27,14 @@ import 'package:xml/xml.dart' as xml;
 import 'package:view_source_vibe/models/inspection/file_snapshot.dart';
 import 'package:view_source_vibe/models/inspection/observed.dart';
 import 'package:view_source_vibe/models/inspection/page_inspection.dart';
+import 'package:view_source_vibe/models/inspection/page_layout.dart';
+import 'package:view_source_vibe/models/inspection/permission_request.dart';
 import 'package:view_source_vibe/models/inspection/server_snapshot.dart';
+import 'package:view_source_vibe/models/inspection/technique_signals.dart';
 import 'package:view_source_vibe/services/collectors/browser_loader.dart';
+import 'package:view_source_vibe/services/collectors/collector_world.dart';
 import 'package:view_source_vibe/services/collectors/file_loader.dart';
+import 'package:view_source_vibe/services/collectors/layout_payload.dart';
 import 'package:view_source_vibe/services/collectors/server_fetcher.dart';
 import 'package:view_source_vibe/services/derive/cookies_view.dart';
 import 'package:view_source_vibe/services/derive/detections.dart';
@@ -35,8 +42,10 @@ import 'package:view_source_vibe/services/derive/detections_view.dart';
 import 'package:view_source_vibe/services/derive/divergences.dart';
 import 'package:view_source_vibe/services/derive/block_page.dart';
 import 'package:view_source_vibe/services/derive/header_insights.dart';
+import 'package:view_source_vibe/services/derive/inspection_summary.dart';
 import 'package:view_source_vibe/services/derive/probe_general.dart';
 import 'package:view_source_vibe/services/derive/request_timeline.dart';
+import 'package:view_source_vibe/services/derive/permissions_view.dart';
 import 'package:view_source_vibe/services/derive/security_audit.dart';
 import 'package:view_source_vibe/services/collectors/fresh_load_measurer.dart';
 import 'package:view_source_vibe/services/collectors/transfer_size_lookup.dart';
@@ -44,11 +53,14 @@ import 'package:view_source_vibe/services/derive/media.dart';
 import 'package:view_source_vibe/services/derive/network_quiet.dart';
 import 'package:view_source_vibe/services/derive/metadata.dart';
 import 'package:view_source_vibe/services/derive/metadata_view.dart';
+import 'package:view_source_vibe/services/derive/techniques.dart';
 import 'package:view_source_vibe/services/derive/estimate_targets.dart';
 import 'package:view_source_vibe/services/derive/page_size.dart';
 import 'package:view_source_vibe/services/derive/dom_tree.dart';
 import 'package:view_source_vibe/services/derive/resource_matching.dart';
 import 'package:view_source_vibe/services/derive/source_view.dart';
+import 'package:view_source_vibe/services/derive/structure_view.dart';
+import 'package:view_source_vibe/services/screenshot_stitch.dart';
 import 'package:view_source_vibe/services/inspection_store.dart';
 import 'package:view_source_vibe/services/legacy_browser_adapter.dart';
 import 'package:view_source_vibe/services/reader_service.dart';
@@ -104,6 +116,7 @@ class HtmlService extends ChangeNotifier {
   late final BrowserLoader _browserLoader;
   final MetadataExtractor _metadataExtractor;
   final BrowserCollect? _browserCollectOverride;
+  final BrowserCollect? _layoutCollectOverride;
   final NativeCookieReader _nativeCookies;
 
   /// Deletes every cookie (the "Always clean cookies" setting); a seam for
@@ -113,7 +126,9 @@ class HtmlService extends ChangeNotifier {
   /// Removes the browser's data for one site (long-press Reload); a seam
   /// for tests.
   final Future<void> Function(Uri url) _clearSiteData;
-  final ResourceSizeLookup _sizeLookup;
+
+  /// Null: the default lookup on the per-navigation shared client.
+  final ResourceSizeLookup? _sizeLookup;
   final FreshLoadMeasurer _freshMeasurer;
   final BrowserScreenshot? _browserScreenshotOverride;
   final BrowserPlatform _platform;
@@ -199,7 +214,6 @@ class HtmlService extends ChangeNotifier {
   ScrollController? _activeHorizontalScrollController;
   Timer? _disposalTimer;
   final List<dynamic> _disposalQueue = [];
-  Timer? _highlightDebounceTimer;
 
   // Search state
   bool _isSearchEnabled = false;
@@ -226,6 +240,15 @@ class HtmlService extends ChangeNotifier {
   Timer? _sovereigntyTimer;
   final Duration _sovereigntyDebounce;
   Observed<SovereigntyReport>? _sovereigntyPresent;
+
+  // CNAME cloaking check (see watchCloaking).
+  final CnameLookup _cnameLookup;
+  final CloakingFinder _cloakingFinder;
+  int _cloakingWatchers = 0;
+  bool _cloakingRunning = false;
+  int? _cloakingGen; // navigation the check was started for
+  int? _cloakingResultGen; // navigation the stored result belongs to
+  Observed<CloakingResult>? _cloakingState;
 
   // Metadata state
   Map<String, dynamic>? _pageMetadata;
@@ -442,16 +465,27 @@ class HtmlService extends ChangeNotifier {
   static const viewerTab = -1;
   static const sourceTab = -2;
   static const browserTab = -3;
+  static const domTreeTab = -4;
 
   int resolveTabRequest(int index) => switch (index) {
         viewerTab => viewerTabIndex,
         sourceTab => sourceTabIndex,
         browserTab => browserTabIndex >= 0 ? browserTabIndex : sourceTabIndex,
+        domTreeTab => domTreeTabIndex >= 0 ? domTreeTabIndex : sourceTabIndex,
         _ => index,
       };
 
   /// Reader tab index (-1 when not shown; only HTML pages have it).
   int get readerTabIndex => tabIndexOf(AppTab.reader);
+
+  /// DOM tree tab index (-1 when not shown; only HTML/XML pages have it).
+  int get domTreeTabIndex => tabIndexOf(AppTab.domTree);
+
+  /// Structure tab index (-1 when not shown; only browser-loaded HTML).
+  int get structureTabIndex => tabIndexOf(AppTab.structure);
+
+  /// Page size tab index (-1 when not shown; only HTML URL pages).
+  int get sizeTabIndex => tabIndexOf(AppTab.size);
 
   /// Source tab index; Source is always shown.
   int get sourceTabIndex => tabIndexOf(AppTab.source);
@@ -823,6 +857,18 @@ class HtmlService extends ChangeNotifier {
     return _divergences!;
   }
 
+  /// The key findings and facts of the current inspection. Not cached.
+  InspectionSummary get summary => deriveSummary(SummaryInputs(
+        inspection: store.current,
+        general: generalView,
+        security: securityView,
+        cookies: cookiesView,
+        detections: detectionsView,
+        sovereignty: sovereigntyState,
+        blockPage: blockPage,
+        divergences: divergences,
+      ));
+
   Observed<GeneralModel>? _general;
   ({
     InspectionTarget target,
@@ -880,6 +926,32 @@ class HtmlService extends ChangeNotifier {
     return _security!;
   }
 
+  Observed<PermissionsModel>? _permissions;
+  ({
+    InspectionTarget target,
+    Observed<BrowserSnapshot> browser,
+    Observed<ServerSnapshot> server,
+    List<PermissionRequestEvent> requests
+  })? _permissionsFor;
+
+  /// The Permissions tab: declared policy, delegation to frames, requests
+  /// the app denied, what is stored. Cached on the inputs, not on the
+  /// PageInspection object.
+  Observed<PermissionsModel> get permissionsView {
+    final current = store.current;
+    final key = (
+      target: current.target,
+      browser: current.browser,
+      server: current.server,
+      requests: current.permissionRequests
+    );
+    if (_permissions == null || _permissionsFor != key) {
+      _permissionsFor = key;
+      _permissions = derivePermissions(current);
+    }
+    return _permissions!;
+  }
+
   Observed<CookiesModel>? _cookiesView;
   ({
     Observed<BrowserSnapshot> browser,
@@ -897,6 +969,56 @@ class HtmlService extends ChangeNotifier {
       _cookiesView = deriveCookiesView(current);
     }
     return _cookiesView!;
+  }
+
+  Observed<StructureModel>? _structure;
+  ({
+    InspectionTarget target,
+    Observed<BrowserSnapshot> browser,
+    Observed<PageLayout> layout
+  })? _structureFor;
+
+  /// The Structure tab: the measured layout as a wireframe model, or why
+  /// there is none. Cached on the snapshots it reads, not on the
+  /// PageInspection object.
+  Observed<StructureModel> get structureView {
+    final current = store.current;
+    final key = (
+      target: current.target,
+      browser: current.browser,
+      layout: current.layout
+    );
+    if (_structure == null || _structureFor != key) {
+      _structureFor = key;
+      _structure = deriveStructure(current);
+    }
+    return _structure!;
+  }
+
+  /// 1-based line of the element with [id] in the Source tab's document;
+  /// null when the document is unknown or has no such id.
+  int? sourceLineOfId(String id) {
+    final text = sourceView.text;
+    return text is Present<String> ? lineOfId(text.value, id) : null;
+  }
+
+  /// 1-based line of [s]'s opening tag in the Source tab's document: by id
+  /// when it has one, else by tag/classes plus its occurrence in document
+  /// order. Null when the document is unknown or has no matching tag.
+  int? sourceLineOfBlock(StructureBlock s) {
+    final text = sourceView.text;
+    if (text is! Present<String>) return null;
+    final b = s.block;
+    if (b.id.isNotEmpty) {
+      final byId = lineOfId(text.value, b.id);
+      if (byId != null) return byId;
+    }
+    final layout = store.current.layout;
+    final blocks =
+        layout is Present<PageLayout> ? layout.value.blocks : const <LayoutBlock>[];
+    return lineOfSignature(text.value,
+        tag: b.tag, id: b.id, classes: b.classes,
+        occurrence: occurrenceOfBlock(blocks, b));
   }
 
   Observed<TimelineModel>? _timelineModel;
@@ -1005,6 +1127,114 @@ class HtmlService extends ChangeNotifier {
     _sovereigntyWatchers =
         (_sovereigntyWatchers + (watching ? 1 : -1)).clamp(0, 1 << 20);
     if (watching) _scheduleSovereignty();
+  }
+
+  /// CNAME cloaking check of the current page: Pending until a view watches
+  /// and the page has settled.
+  Observed<CloakingResult> get cnameCloaking {
+    final current = store.current;
+    if (current.target is! UrlTarget) {
+      return const Unavailable(UnavailableReason.notApplicable,
+          'Load a URL to check its hostnames.');
+    }
+    final browser = current.browser;
+    if (browser is Unavailable<BrowserSnapshot> &&
+        browser.reason != UnavailableReason.notApplicable) {
+      return const Unavailable(
+          UnavailableReason.blockedByPlatform, 'Needs the in-app browser');
+    }
+    if (browser is Failed<BrowserSnapshot>) {
+      return const Failed('the browser did not report this page');
+    }
+    if (browser is Present<BrowserSnapshot> &&
+        browser.value.url.scheme != 'http' &&
+        browser.value.url.scheme != 'https') {
+      return const Unavailable(UnavailableReason.notApplicable,
+          'Only web pages have hostnames to check.');
+    }
+    final state = _cloakingState;
+    if (state == null || _cloakingResultGen != current.generation) {
+      return const Pending();
+    }
+    return state;
+  }
+
+  /// Whether this platform can load a page apart from the live browser.
+  bool get freshLoadSupported => _freshMeasurer is! NoFreshLoad;
+
+  TechniquesModel? _techniquesView;
+  PageInspection? _techniquesViewFor;
+  Observed<MetadataModel>? _techniquesViewMetadata;
+  Observed<CloakingResult>? _techniquesViewCloaking;
+
+  /// The Privacy tab's suspicious techniques (see [deriveTechniques]); cached
+  /// until the inspection, the metadata or the cloaking check changes.
+  TechniquesModel get techniquesView {
+    final current = store.current;
+    final metadata = metadataState;
+    final cloaking = cnameCloaking;
+    if (_techniquesView == null ||
+        !identical(_techniquesViewFor, current) ||
+        !identical(_techniquesViewMetadata, metadata) ||
+        !identical(_techniquesViewCloaking, cloaking)) {
+      _techniquesViewFor = current;
+      _techniquesViewMetadata = metadata;
+      _techniquesViewCloaking = cloaking;
+      _techniquesView = deriveTechniques(current,
+          cloaking: cloaking,
+          freshLoadSupported: freshLoadSupported,
+          metadata: metadata is Present<MetadataModel>
+              ? metadata.value.data
+              : null);
+    }
+    return _techniquesView!;
+  }
+
+  /// A view calls this when it appears (+1) and disappears (-1). The lookups
+  /// run once per navigation, after the page settled, only while watched.
+  void watchCloaking(bool watching) {
+    _cloakingWatchers =
+        (_cloakingWatchers + (watching ? 1 : -1)).clamp(0, 1 << 20);
+    if (watching) _scheduleCloaking();
+  }
+
+  void _scheduleCloaking() {
+    if (_disposed || _cloakingWatchers == 0 || _cloakingRunning) return;
+    final current = store.current;
+    final b = current.browser;
+    if (!current.browserSettled ||
+        b is! Present<BrowserSnapshot> ||
+        _cloakingGen == current.generation ||
+        (b.value.url.scheme != 'http' && b.value.url.scheme != 'https')) {
+      return;
+    }
+    _cloakingRunning = true;
+    _cloakingGen = current.generation;
+    scheduleMicrotask(() => _runCloaking(current.generation, b.value.url));
+  }
+
+  Future<void> _runCloaking(int gen, Uri url) async {
+    try {
+      final hosts = SovereigntyService.browserResources(store.current)
+          .map((r) => Uri.tryParse(r.url)?.host ?? '')
+          .where((h) => h.isNotEmpty);
+      final result = await _cloakingFinder(hosts,
+          pageHost: url.host, lookup: _cnameLookup);
+      if (!_disposed && gen == store.current.generation) {
+        _cloakingResultGen = gen;
+        _cloakingState = Present(result,
+            source: DataSource.server, provenance: Provenance.derived);
+      }
+    } catch (e) {
+      debugPrint('CNAME cloaking check failed: $e');
+      if (!_disposed && gen == store.current.generation) {
+        _cloakingResultGen = gen;
+        _cloakingState = Failed('$e');
+      }
+    } finally {
+      _cloakingRunning = false;
+      notifyListeners(); // also starts the check for a newer navigation
+    }
   }
 
   /// The URL the analysis is about: where the browser is, else where the
@@ -1451,6 +1681,49 @@ class HtmlService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Switches to the Source tab without selecting a line.
+  void showSourceTab() {
+    _requestedTabIndex = HtmlService.sourceTab;
+    notifyListeners();
+  }
+
+  DomReveal? _pendingDomReveal;
+
+  /// The node the DOM tree tab should expand and scroll to when it next
+  /// builds; null when there is no pending reveal.
+  DomReveal? get pendingDomReveal => _pendingDomReveal;
+
+  /// Switches to the DOM tree tab and scrolls to the node matching [r].
+  void revealDomSignature(DomReveal r) {
+    _pendingDomReveal = r;
+    _requestedTabIndex = HtmlService.domTreeTab;
+    notifyListeners();
+  }
+
+  /// Switches to the DOM tree tab and scrolls to the element [s] represents,
+  /// matched by tag/id/classes (most elements have no id).
+  void revealDomBlock(StructureBlock s) {
+    final layout = store.current.layout;
+    final blocks = layout is Present<PageLayout> ? layout.value.blocks : const <LayoutBlock>[];
+    revealDomSignature(DomReveal(
+      tag: s.block.tag,
+      id: s.block.id,
+      classes: s.block.classes,
+      occurrence: occurrenceOfBlock(blocks, s.block),
+    ));
+  }
+
+  /// Switches to the DOM tree tab and scrolls to the element with [id].
+  void revealDomNode(String id) =>
+      revealDomSignature(DomReveal(tag: '', id: id, classes: '', occurrence: 0));
+
+  /// The DOM tree tab handled the pending reveal.
+  void consumeDomReveal() {
+    if (_pendingDomReveal == null) return;
+    _pendingDomReveal = null;
+    notifyListeners();
+  }
+
   /// The UI handled the tab request. Listeners are told (outside of build),
   /// so a stale request does not linger in their selected state.
   void consumeTabSwitchRequest() {
@@ -1469,6 +1742,18 @@ class HtmlService extends ChangeNotifier {
         triggerBrowserReload();
       }
 
+      // Structure tab: the page may have changed since it was measured.
+      if (index == structureTabIndex && store.current.browserSettled) {
+        collectLayout().ignore();
+      }
+
+      // Size or Structure tab: run the scroll-through pass in the background
+      // (lazy content + full-page screenshot) if it has not run for this page.
+      if ((index == structureTabIndex || index == sizeTabIndex) &&
+          store.current.browserSettled) {
+        _maybeScrollThroughAndCapture(store.current.generation).ignore();
+      }
+
       // Source tab without content yet: the server body may have arrived.
       if (index == sourceTabIndex) {
         _adoptServerBodyIfEmpty(store.current.generation).ignore();
@@ -1481,7 +1766,10 @@ class HtmlService extends ChangeNotifier {
           // In low-resource mode the Browser WebView is paused once its tab
           // is hidden, but extraction evaluates JS in it — so pause only
           // after the extraction has finished.
-          reader.extractIfStale().whenComplete(_applyWebViewResourceMode).ignore();
+          reader
+              .extractIfStale()
+              .whenComplete(_applyWebViewResourceMode)
+              .ignore();
         } else {
           _applyWebViewResourceMode();
         }
@@ -1617,6 +1905,7 @@ class HtmlService extends ChangeNotifier {
     SovereigntyAnalyzer? sovereigntyAnalyzer,
     Duration sovereigntyDebounce = const Duration(milliseconds: 500),
     BrowserCollect? browserCollect,
+    BrowserCollect? layoutCollect,
     NativeCookieReader? nativeCookies,
     ResourceSizeLookup? sizeLookup,
     Future<void> Function()? deleteAllCookies,
@@ -1627,7 +1916,11 @@ class HtmlService extends ChangeNotifier {
     NetworkQuietPolicy browserPoll = NetworkQuietPolicy.live,
     Duration lateCollectDelay = const Duration(seconds: 2),
     Duration spaSettleDelay = const Duration(milliseconds: 400),
-  })  : _sovereigntyDebounce = sovereigntyDebounce,
+    CnameLookup? cnameLookup,
+    CloakingFinder? cloakingFinder,
+  })  : _cnameLookup = cnameLookup ?? dohCnameLookup,
+        _cloakingFinder = cloakingFinder ?? findCloakedTrackers,
+        _sovereigntyDebounce = sovereigntyDebounce,
         _sovereigntyAnalyzer =
             sovereigntyAnalyzer ?? SovereigntyService.analyze,
         _detectionScanner = detectionScanner,
@@ -1635,11 +1928,12 @@ class HtmlService extends ChangeNotifier {
         _domTreeBuilder = domTreeBuilder,
         _domTreeIsolateThreshold = domTreeIsolateThreshold,
         _browserCollectOverride = browserCollect,
+        _layoutCollectOverride = layoutCollect,
         _nativeCookies = nativeCookies ?? _nativeCookiesFromManager,
         _deleteAllCookies = deleteAllCookies ??
             (() => CookieManager.instance().deleteAllCookies()),
         _clearSiteData = clearSiteData ?? site_data.clearSiteData,
-        _sizeLookup = sizeLookup ?? _lookupResourceSize,
+        _sizeLookup = sizeLookup,
         _browserScreenshotOverride = browserScreenshot,
         _freshMeasurer = freshLoadMeasurer ??
             (HeadlessFreshLoadMeasurer.supported
@@ -1914,6 +2208,12 @@ class HtmlService extends ChangeNotifier {
     _deferredServerFetch = (gen, uri);
 
     _webViewLoadingUrl = url;
+    // The WebView is performing this navigation itself (allowed in
+    // shouldOverrideUrlLoading). Record it as the in-flight load: the
+    // placeholder file above triggers a BrowserView rebuild, and without
+    // this the view would issue the request again — restarting the
+    // redirect chain (cookiewall loop on nu.nl/ad.nl).
+    _browserLoadIssuedUrl = url;
     _isWebViewLoading = true;
     _recordBrowserFirstHistory(url);
     notifyListeners();
@@ -2375,11 +2675,14 @@ Technical details: $message''';
     if (_disposed) return;
     super.notifyListeners();
     _scheduleSovereignty();
+    _scheduleCloaking();
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _lookupClient?.close(force: true);
+    _lookupClient = null;
     _cancelBrowserRefreshes();
     _sovereigntyTimer?.cancel();
     webViewLoadingProgressNotifier.dispose();
@@ -2579,106 +2882,6 @@ Technical details: $message''';
     } catch (e) {
       debugPrint('❌ Error saving app state: $e');
     }
-  }
-
-  /// Generate a descriptive filename for URLs without clear filenames
-  /// Uses domain name, path segments, and content type to create meaningful names
-  String generateDescriptiveFilename(Uri uri, String content) {
-    // Extract domain name (remove www. if present)
-    String domain = uri.host;
-    if (domain.startsWith('www.')) {
-      domain = domain.substring(4);
-    }
-
-    // Clean domain name for fallback use
-    String humanDomain = domain;
-    final domainParts = domain.split('.');
-    if (domainParts.length >= 2) {
-      final commonTlds = {
-        'com',
-        'org',
-        'net',
-        'io',
-        'co',
-        'dev',
-        'app',
-        'tech',
-        'info',
-        'me',
-        'tv',
-      };
-      if (!commonTlds.contains(domainParts[domainParts.length - 1])) {
-        humanDomain = domainParts.sublist(0, domainParts.length - 1).join(' ');
-      } else {
-        humanDomain = domainParts[domainParts.length - 2];
-      }
-    }
-    // Capitalize first letter
-    humanDomain = humanDomain.isNotEmpty
-        ? humanDomain[0].toUpperCase() + humanDomain.substring(1)
-        : 'index';
-
-    // Extract meaningful path segments
-    final pathSegments = uri.pathSegments
-        .where(
-          (segment) =>
-              segment.isNotEmpty &&
-              !segment.startsWith('_') &&
-              segment != 'index' &&
-              segment != 'home',
-        )
-        .toList();
-
-    String baseFilename;
-    if (pathSegments.isNotEmpty) {
-      baseFilename = pathSegments.last;
-    } else {
-      baseFilename = humanDomain;
-    }
-
-    // Clean up characters but preserve dots for extensions
-    baseFilename = baseFilename
-        .replaceAll(RegExp(r'[^a-zA-Z0-9\-_.]'), '-')
-        .replaceAll(RegExp(r'-+'), '-')
-        .replaceAll(RegExp(r'^-|-$'), '');
-
-    if (baseFilename.isEmpty) return humanDomain;
-
-    // Check for "proper" extensions we want to preserve
-    final baseLower = baseFilename.toLowerCase();
-    final knownExtensions = {
-      '.html',
-      '.htm',
-      '.xhtml',
-      '.css',
-      '.js',
-      '.json',
-      '.xml',
-      '.yaml',
-      '.yml',
-      '.md',
-      '.txt',
-      '.py',
-      '.java',
-      '.dart',
-      '.php',
-      '.rb',
-      '.swift',
-      '.go',
-      '.rs',
-      '.sql',
-      '.atom',
-      '.rss',
-      '.rdf',
-    };
-
-    if (knownExtensions.any((ext) => baseLower.endsWith(ext))) {
-      return baseFilename;
-    }
-
-    // If it's a domain-like name without extension, return it as is
-    // detectFileTypeAndGenerateFilename will handle adding extensions if needed
-    return baseFilename;
   }
 
   /// Detect file type and generate appropriate filename using robust detection
@@ -3552,10 +3755,6 @@ Technical details: $message''';
     );
   }
 
-  /// The server source is always fetched with the page, so there is nothing
-  /// to load: this returns what the store has (null while unknown).
-  Future<String?> loadServerSourceForDiff() async => serverSource;
-
   /// Makes sure the server side of [url] is being inspected and returns the
   /// legacy probe map ({} while unknown). A page the current navigation
   /// already covers (same URL, a hop of its chain, or a fetch still running)
@@ -3611,483 +3810,6 @@ Technical details: $message''';
     }
 
     return null;
-  }
-
-  String getLanguageForExtension(String extension) {
-    final ext = extension.toLowerCase();
-
-    // Comprehensive language mapping for common file extensions
-    // Prioritize HTML detection and make it more accurate
-    switch (ext) {
-      // Web Development - HTML first with better handling
-      case 'html':
-      case 'htm':
-      case 'xhtml':
-        return 'html'; // Use 'html' mode if available, otherwise fall back to 'xml'
-      case 'css':
-        return 'css';
-      case 'js':
-      case 'javascript':
-      case 'mjs':
-      case 'cjs':
-        return 'javascript';
-      case 'ts':
-      case 'typescript':
-        return 'typescript';
-      case 'jsx':
-      case 'tsx':
-        return 'javascript'; // JSX/TSX use JavaScript highlighting
-      case 'json':
-        return 'json';
-      case 'json5':
-        return 'json';
-      case 'xml':
-      case 'xsd':
-      case 'xsl':
-      case 'svg':
-      case 'rss':
-      case 'atom':
-        return 'xml';
-      case 'yaml':
-      case 'yml':
-        return 'yaml';
-      case 'vue':
-        return 'vue';
-      case 'svelte':
-        return 'html'; // Svelte files use HTML highlighting
-
-      // Markup & Documentation
-      case 'md':
-      case 'markdown':
-        return 'markdown';
-      case 'txt':
-      case 'text':
-        return 'plaintext';
-      case 'adoc':
-      case 'asciidoc':
-        return 'asciidoc';
-
-      // Programming Languages
-      case 'dart':
-        return 'dart';
-      case 'py':
-      case 'python':
-        return 'python';
-      case 'java':
-        return 'java';
-      case 'kt':
-      case 'kts':
-        return 'kotlin';
-      case 'swift':
-        return 'swift';
-      case 'go':
-        return 'go';
-      case 'rs':
-      case 'rust':
-        return 'rust';
-      case 'php':
-        return 'php';
-      case 'rb':
-      case 'ruby':
-        return 'ruby';
-      case 'cpp':
-      case 'cc':
-      case 'cxx':
-      case 'c++':
-      case 'h':
-      case 'hpp':
-      case 'hxx':
-        return 'cpp';
-      case 'c':
-        return 'c';
-      case 'cs':
-        return 'csharp';
-      case 'scala':
-        return 'scala';
-      case 'hs':
-      case 'haskell':
-        return 'haskell';
-      case 'lua':
-        return 'lua';
-      case 'pl':
-      case 'perl':
-        return 'perl';
-      case 'r':
-        return 'r';
-      case 'sh':
-      case 'bash':
-      case 'zsh':
-      case 'fish':
-        return 'bash';
-      case 'ps1':
-      case 'psm1':
-        return 'powershell';
-
-      // Configuration & Data
-      case 'ini':
-      case 'conf':
-      case 'config':
-        return 'ini';
-      case 'properties':
-        return 'properties';
-      case 'toml':
-        return 'toml';
-      case 'sql':
-        return 'sql';
-      case 'graphql':
-      case 'gql':
-        return 'graphql';
-      case 'dockerfile':
-        return 'dockerfile';
-      case 'makefile':
-      case 'mk':
-        return 'makefile';
-      case 'cmake':
-        return 'cmake';
-      case 'gn':
-        return 'gn';
-
-      // Styling & Preprocessors
-      case 'scss':
-      case 'sass':
-        return 'scss';
-      case 'less':
-        return 'less';
-      case 'styl':
-      case 'stylus':
-        return 'stylus';
-
-      // Other Common Formats
-      case 'diff':
-      case 'patch':
-        return 'diff';
-      case 'gitignore':
-      case 'ignore':
-        return 'gitignore';
-      case 'editorconfig':
-        return 'ini';
-
-      // Additional re_highlight supported languages
-      case '1c':
-        return '1c';
-      case 'abnf':
-        return 'abnf';
-      case 'accesslog':
-        return 'accesslog';
-      case 'actionscript':
-        return 'actionscript';
-      case 'ada':
-        return 'ada';
-      case 'angelscript':
-        return 'angelscript';
-      case 'apache':
-        return 'apache';
-      case 'applescript':
-        return 'applescript';
-      case 'arcade':
-        return 'arcade';
-      case 'arduino':
-        return 'arduino';
-      case 'armasm':
-        return 'armasm';
-      case 'aspectj':
-        return 'aspectj';
-      case 'autohotkey':
-        return 'autohotkey';
-      case 'autoit':
-        return 'autoit';
-      case 'avrasm':
-        return 'avrasm';
-      case 'awk':
-        return 'awk';
-      case 'axapta':
-        return 'axapta';
-      case 'basic':
-        return 'basic';
-      case 'bnf':
-        return 'bnf';
-      case 'brainfuck':
-        return 'brainfuck';
-      case 'cal':
-        return 'cal';
-      case 'capnproto':
-        return 'capnproto';
-      case 'ceylon':
-        return 'ceylon';
-      case 'clean':
-        return 'clean';
-      case 'coq':
-        return 'coq';
-      case 'cos':
-        return 'cos';
-      case 'crmsh':
-        return 'crmsh';
-      case 'csp':
-        return 'csp';
-      case 'd':
-        return 'd';
-      case 'delphi':
-      case 'pas':
-        return 'delphi';
-      case 'django':
-        return 'django';
-      case 'dns':
-        return 'dns';
-      case 'dos':
-        return 'dos';
-      case 'dsconfig':
-        return 'dsconfig';
-      case 'dts':
-        return 'dts';
-      case 'dust':
-        return 'dust';
-      case 'ebnf':
-        return 'ebnf';
-      case 'erb':
-        return 'erb';
-      case 'excel':
-      case 'xls':
-      case 'xlsx':
-        return 'excel';
-      case 'fix':
-        return 'fix';
-      case 'flix':
-        return 'flix';
-      case 'fortran':
-      case 'f':
-      case 'f77':
-      case 'f90':
-      case 'f95':
-        return 'fortran';
-      case 'gams':
-        return 'gams';
-      case 'gauss':
-        return 'gauss';
-      case 'gcode':
-        return 'gcode';
-      case 'gherkin':
-        return 'gherkin';
-      case 'glsl':
-        return 'glsl';
-      case 'gml':
-        return 'gml';
-      case 'golo':
-        return 'golo';
-      case 'gradle':
-        return 'gradle';
-      case 'groovy':
-        return 'groovy';
-      case 'haml':
-        return 'haml';
-      case 'handlebars':
-      case 'hbs':
-        return 'handlebars';
-      case 'hsp':
-        return 'hsp';
-      case 'http':
-        return 'http';
-      case 'hy':
-        return 'hy';
-      case 'inform7':
-        return 'inform7';
-      case 'irpf90':
-        return 'irpf90';
-      case 'isbl':
-        return 'isbl';
-      case 'jboss-cli':
-        return 'jboss-cli';
-      case 'julia':
-      case 'jl':
-        return 'julia';
-      case 'lasso':
-        return 'lasso';
-      case 'latex':
-      case 'tex':
-        return 'latex';
-      case 'ldif':
-        return 'ldif';
-      case 'leaf':
-        return 'leaf';
-      case 'lisp':
-      case 'lsp':
-        return 'lisp';
-      case 'livescript':
-        return 'livescript';
-      case 'llvm':
-        return 'llvm';
-      case 'lsl':
-        return 'lsl';
-      case 'mathematica':
-      case 'nb':
-        return 'mathematica';
-      case 'matlab':
-      case 'm':
-        return 'matlab';
-      case 'maxima':
-        return 'maxima';
-      case 'mel':
-        return 'mel';
-      case 'mercury':
-        return 'mercury';
-      case 'mipsasm':
-        return 'mipsasm';
-      case 'mizar':
-        return 'mizar';
-      case 'mojolicious':
-        return 'mojolicious';
-      case 'monkey':
-        return 'monkey';
-      case 'moonscript':
-        return 'moonscript';
-      case 'n1ql':
-        return 'n1ql';
-      case 'nestedtext':
-        return 'nestedtext';
-      case 'nginx':
-        return 'nginx';
-      case 'nim':
-        return 'nim';
-      case 'nix':
-        return 'nix';
-      case 'nsis':
-        return 'nsis';
-      case 'objectivec':
-      case 'mm':
-        return 'objectivec';
-      case 'ocaml':
-      case 'ml':
-      case 'mli':
-        return 'ocaml';
-      case 'openscad':
-      case 'scad':
-        return 'openscad';
-      case 'oxygene':
-        return 'oxygene';
-      case 'parser3':
-        return 'parser3';
-      case 'pf':
-        return 'pf';
-      case 'pgsql':
-        return 'pgsql';
-      case 'php-template':
-        return 'php-template';
-      case 'pony':
-        return 'pony';
-      case 'processing':
-        return 'processing';
-      case 'profile':
-        return 'profile';
-      case 'prolog':
-        return 'prolog';
-      case 'protobuf':
-      case 'proto':
-        return 'protobuf';
-      case 'puppet':
-      case 'pp':
-        return 'puppet';
-      case 'purebasic':
-      case 'pb':
-        return 'purebasic';
-      case 'python-repl':
-        return 'python-repl';
-      case 'q':
-        return 'q';
-      case 'qml':
-        return 'qml';
-      case 'reasonml':
-      case 're':
-        return 'reasonml';
-      case 'rib':
-        return 'rib';
-      case 'roboconf':
-        return 'roboconf';
-      case 'routeros':
-        return 'routeros';
-      case 'rsl':
-        return 'rsl';
-      case 'ruleslanguage':
-        return 'ruleslanguage';
-      case 'sas':
-        return 'sas';
-      case 'scheme':
-      case 'scm':
-      case 'ss':
-        return 'scheme';
-      case 'scilab':
-      case 'sci':
-        return 'scilab';
-      case 'smali':
-        return 'smali';
-      case 'smalltalk':
-      case 'st':
-        return 'smalltalk';
-      case 'sml':
-        return 'sml';
-      case 'sqf':
-        return 'sqf';
-      case 'stan':
-        return 'stan';
-      case 'stata':
-      case 'do':
-      case 'ado':
-        return 'stata';
-      case 'step21':
-      case 'stp':
-        return 'step21';
-      case 'subunit':
-        return 'subunit';
-      case 'taggerscript':
-        return 'taggerscript';
-      case 'tap':
-        return 'tap';
-      case 'tcl':
-        return 'tcl';
-      case 'thrift':
-        return 'thrift';
-      case 'tp':
-        return 'tp';
-      case 'twig':
-        return 'twig';
-      case 'vala':
-      case 'vapi':
-        return 'vala';
-      case 'vbnet':
-      case 'vb':
-        return 'vbnet';
-      case 'vbscript':
-      case 'vbs':
-        return 'vbscript';
-      case 'vbscript-html':
-        return 'vbscript-html';
-      case 'verilog':
-      case 'v':
-        return 'verilog';
-      case 'vhdl':
-      case 'vhd':
-        return 'vhdl';
-      case 'vim':
-      case 'vimrc':
-        return 'vim';
-      case 'wren':
-        return 'wren';
-      case 'x86asm':
-      case 'asm':
-        return 'x86asm';
-      case 'xl':
-        return 'xl';
-      case 'xquery':
-      case 'xq':
-      case 'xql':
-      case 'xqy':
-        return 'xquery';
-      case 'zephir':
-      case 'zep':
-        return 'zephir';
-
-      // Default fallback - try to detect from content
-      default:
-        return 'plaintext'; // Changed from 'xml' to 'plaintext' for better fallback
-    }
   }
 
   /// The main entry point to build an editor for this service.
@@ -4241,11 +3963,6 @@ Technical details: $message''';
         ),
       ),
     );
-  }
-
-  /// Cancels highlighting
-  void cancelPendingHighlight() {
-    _highlightDebounceTimer?.cancel();
   }
 
   /// Reset the editor cache
@@ -4444,176 +4161,27 @@ Technical details: $message''';
     return out.toList();
   }
 
-  /// The size of a timeline entry for the metadata lists; null when the
-  /// browser reported none. Images are judged by their transfer size: WebKit's
-  /// decoded size for them is the pixel buffer, so it is not reported.
-  static Map<String, dynamic>? _sizeOf(Map match) {
-    final tx = match['transfer'] as int?;
-    final dec = match['decoded'] as int?;
-    if (tx == null && dec == null) {
-      final why = match['transferNote'] ?? match['decodedNote'];
-      return {
-        'transfer': null,
-        'decoded': null,
-        if (why != null) 'unknownReason': '$why',
-      };
-    }
-    if (dec == null) {
-      final isImage = match['initiatorType'] == 'img' ||
-          match['initiatorType'] == 'image' ||
-          ProbeService.categorizeResource('${match['name']}', '') == 'image';
-      if (isImage) {
-        return {'transfer': tx, 'decoded': tx, 'decodedFromTransfer': true};
-      }
-    }
-    return {'transfer': tx, 'decoded': dec};
-  }
-
   /// Matches extracted metadata links with performance resource data to find sizes
   void _enrichMetadataWithSizes(String baseUrl) {
     if (_pageMetadata == null) return;
 
     final timeline = resourceTimelineData;
 
-    // Index the timeline once per call, first entry wins (as firstWhere did).
-    // Each lookup below used to be a full scan with Uri.parse per candidate,
-    // and metadata lists hold dozens of links against hundreds of resources.
-    final byExact = <String, Map<String, dynamic>>{};
-    final byNormalized = <String, Map<String, dynamic>>{};
-    final byResourceKey = <String, Map<String, dynamic>>{};
-    final byFileQuery = <String, Map<String, dynamic>>{};
-    final byImageVariant = <String, Map<String, dynamic>>{};
-    for (final r in timeline) {
-      final name = r['name']?.toString();
-      if (name == null || name.isEmpty) continue;
-      byExact.putIfAbsent(name, () => r);
-      final u = Uri.tryParse(name);
-      if (u == null) continue;
-      final host = u.host.toLowerCase();
-      var normPath = u.path;
-      if (normPath.endsWith('/') && normPath.length > 1) {
-        normPath = normPath.substring(0, normPath.length - 1);
-      }
-      // areUrlsEqual: host (case-insensitive), path w/o trailing slash, query.
-      byNormalized.putIfAbsent('$host|$normPath|${u.query}', () => r);
-      // sameResourceModuloCacheBusters: host, raw path, query w/o cache-busters.
-      byResourceKey.putIfAbsent(
-          '$host|${u.path}|${queryWithoutCacheBusters(u)}', () => r);
-      // Filename suffix + query modulo cache-busters.
-      byFileQuery.putIfAbsent(
-          '${u.path.split('/').last}|${queryWithoutCacheBusters(u)}', () => r);
-      // Same image modulo srcset variant; only entries with a measured size.
-      final parts = u.path.split('/').where((p) => p.isNotEmpty).toList();
-      final last = parts.isEmpty ? '' : parts.last.toLowerCase();
-      if (last.isNotEmpty && r['transfer'] is int) {
-        byImageVariant.putIfAbsent('$host|$last', () => r);
-      }
-    }
+    final index = ResourceSizeIndex(timeline);
 
-    // Helper to find size using the indexed tiers, same order as before.
-    Map<String, dynamic>? findSize(String? src) {
-      if (src == null || src.isEmpty) return null;
-
-      // Tier 0: Data URIs / inline SVGs — size is the content itself
-      if (src.startsWith('data:') || src.startsWith('<svg')) {
-        final bytes = utf8.encode(src).length;
-        return {'transfer': bytes, 'decoded': bytes};
+    // Merge external lists into the main lists so they are unified for display
+    for (final (main, external) in const [
+      ('cssLinks', 'externalCssLinks'),
+      ('jsLinks', 'externalJsLinks'),
+      ('iframeLinks', 'externalIframeLinks'),
+    ]) {
+      final extList = _pageMetadata![external];
+      if (extList == null || (extList as List).isEmpty) continue;
+      final local = (_pageMetadata![main] ??= <dynamic>[]) as List<dynamic>;
+      for (final ext in extList) {
+        if (!local.contains(ext)) local.add(ext);
       }
-
-      if (timeline.isEmpty) return null;
-
-      // Tier 1: Exact string match
-      final exact = byExact[src];
-      if (exact != null) return _sizeOf(exact);
-
-      final u = Uri.tryParse(src);
-      if (u == null) return null;
-      final host = u.host.toLowerCase();
-
-      // Tier 2: URL-normalised match (handles trailing slashes, case)
-      var normPath = u.path;
-      if (normPath.endsWith('/') && normPath.length > 1) {
-        normPath = normPath.substring(0, normPath.length - 1);
-      }
-      final normalized = byNormalized['$host|$normPath|${u.query}'];
-      if (normalized != null) return _sizeOf(normalized);
-
-      // Tier 3: Same host+path, query equal modulo cache-busters (CDN
-      // versioning like ?v=2 still matches). Content-changing params such as
-      // image resize options (?width=112 vs ?width=264 or none) must NOT
-      // match: they serve different bytes (e.g. thumbnail vs full original).
-      if (u.path.length > 3) {
-        final byCb =
-            byResourceKey['$host|${u.path}|${queryWithoutCacheBusters(u)}'];
-        if (byCb != null) return _sizeOf(byCb);
-      }
-
-      // Tier 4: Strict filename suffix match, same query modulo cache-busters.
-      // Requires the filename to be preceded by '/' so "chunk.js"
-      // does NOT match "vendor-chunk.js"
-      final fileName = u.path.split('/').last;
-      if (fileName.length > 4) {
-        final byFq = byFileQuery['$fileName|${queryWithoutCacheBusters(u)}'];
-        if (byFq != null) return _sizeOf(byFq);
-      }
-
-      // Tier 5: same image, different srcset variant (same host + same last
-      // path segment), only when the browser measured that variant.
-      final parts = u.path.split('/').where((p) => p.isNotEmpty).toList();
-      final last = parts.isEmpty ? '' : parts.last.toLowerCase();
-      if (last.isNotEmpty) {
-        final img = byImageVariant['$host|$last'];
-        if (img != null) return _sizeOf(img);
-      }
-
-      return null;
-    }
-
-    // Merge External lists into main lists so they are unified for display
-    if (_pageMetadata!['externalCssLinks'] != null &&
-        (_pageMetadata!['externalCssLinks'] as List).isNotEmpty) {
-      if (_pageMetadata!['cssLinks'] == null) {
-        _pageMetadata!['cssLinks'] = [];
-      }
-      final List<dynamic> local = _pageMetadata!['cssLinks'];
-      final List<dynamic> external = _pageMetadata!['externalCssLinks'];
-      // merge unique
-      for (var ext in external) {
-        if (!local.contains(ext)) {
-          local.add(ext);
-        }
-      }
-      _pageMetadata!.remove('externalCssLinks'); // clean up
-    }
-
-    if (_pageMetadata!['externalJsLinks'] != null &&
-        (_pageMetadata!['externalJsLinks'] as List).isNotEmpty) {
-      if (_pageMetadata!['jsLinks'] == null) {
-        _pageMetadata!['jsLinks'] = [];
-      }
-      final List<dynamic> local = _pageMetadata!['jsLinks'];
-      final List<dynamic> external = _pageMetadata!['externalJsLinks'];
-      for (var ext in external) {
-        if (!local.contains(ext)) {
-          local.add(ext);
-        }
-      }
-      _pageMetadata!.remove('externalJsLinks');
-    }
-
-    if (_pageMetadata!['externalIframeLinks'] != null &&
-        (_pageMetadata!['externalIframeLinks'] as List).isNotEmpty) {
-      if (_pageMetadata!['iframeLinks'] == null) {
-        _pageMetadata!['iframeLinks'] = [];
-      }
-      final List<dynamic> local = _pageMetadata!['iframeLinks'];
-      final List<dynamic> external = _pageMetadata!['externalIframeLinks'];
-      for (var ext in external) {
-        if (!local.contains(ext)) {
-          local.add(ext);
-        }
-      }
-      _pageMetadata!.remove('externalIframeLinks');
+      _pageMetadata!.remove(external);
     }
 
     // Enrich Images
@@ -4626,7 +4194,7 @@ Technical details: $message''';
           final Map<String, dynamic> safeImg = Map<String, dynamic>.from(
             images[i],
           );
-          final size = findSize(safeImg['src']);
+          final size = index.find(safeImg['src']);
           if (size != null) {
             safeImg['size'] = size;
             images[i] = safeImg; // Update the list with the safe map
@@ -4645,7 +4213,7 @@ Technical details: $message''';
       for (int i = 0; i < links.length; i++) {
         var css = links[i];
         final String href = css is Map ? (css['href'] ?? '') : css.toString();
-        final size = findSize(href);
+        final size = index.find(href);
         if (size != null) {
           if (css is Map) {
             css['size'] = size;
@@ -4665,7 +4233,7 @@ Technical details: $message''';
       for (int i = 0; i < links.length; i++) {
         var js = links[i];
         final String src = js is Map ? (js['src'] ?? '') : js.toString();
-        final size = findSize(src);
+        final size = index.find(src);
         if (size != null) {
           if (js is Map) {
             js['size'] = size;
@@ -4686,7 +4254,7 @@ Technical details: $message''';
           final Map<String, dynamic> safeVid = Map<String, dynamic>.from(
             videos[i],
           );
-          final size = findSize(safeVid['src']);
+          final size = index.find(safeVid['src']);
           if (size != null) {
             safeVid['size'] = size;
             videos[i] = safeVid;
@@ -4764,7 +4332,24 @@ Technical details: $message''';
       _sizeCache.clear();
       _sizeCacheGen = gen;
     }
-    return _sizeCache.putIfAbsent(url, () => _sizeLookup(url));
+    return _sizeCache.putIfAbsent(
+        url, () => (_sizeLookup ?? (u) => _lookupResourceSize(gen, u))(url));
+  }
+
+  // One client per navigation generation for the default size lookups, so up
+  // to 400 lookups share connections instead of a TLS handshake each.
+  HttpClient? _lookupClient;
+  int? _lookupClientGen;
+
+  HttpClient _clientFor(int gen) {
+    if (_lookupClientGen != gen) {
+      _lookupClient?.close(force: true);
+      _lookupClient = null;
+    }
+    _lookupClientGen = gen;
+    return _lookupClient ??= (HttpClient()
+      ..autoUncompress = false
+      ..connectionTimeout = const Duration(seconds: 15));
   }
 
   /// Own requests for the sizes the browser could not report (metadata items
@@ -4947,6 +4532,225 @@ Technical details: $message''';
     store.applyLiveScreenshot(gen, _screenshotOf(bytes));
   }
 
+  /// Wider screenshot settings for the stitched full-page capture.
+  static final _fullPageScreenshotCfg = ScreenshotConfiguration(
+      compressFormat: CompressFormat.JPEG, quality: 70, snapshotWidth: 480);
+
+  /// Max viewport shots stitched into a full-page screenshot (very tall
+  /// pages are clipped at this many screens).
+  static const _maxFullPageShots = 50;
+
+  Observed<Uint8List> _fullPageShot = kNoScreenshot;
+
+  /// Full-page screenshot of the live browser (Size and Structure tabs);
+  /// Unavailable until the scroll-through capture produced one or when the
+  /// platform gives none. Until then those tabs show the top-of-page shot.
+  Observed<Uint8List> get fullPageScreenshot => _fullPageShot;
+
+  PageShotTiles? _fullPageTiles;
+
+  /// The same capture as [fullPageScreenshot], as the separate shots: the
+  /// Structure tab draws these, sharp at any page length. Null until the
+  /// scroll-through capture is done.
+  PageShotTiles? get fullPageTiles => _fullPageTiles;
+
+  @visibleForTesting
+  void debugSetFullPageScreenshot(Observed<Uint8List> shot,
+      {PageShotTiles? tiles}) {
+    _fullPageShot = shot;
+    _fullPageTiles = tiles;
+    notifyListeners();
+  }
+
+  /// Generation whose scroll-through pass already ran (-1 = none); the pass
+  /// runs at most once per page.
+  int _scrollCaptureGen = -1;
+
+  /// Whether the combined scroll-through pass should run now: the setting
+  /// is on and the user is looking at a tab that shows the screenshot
+  /// (Structure or Size), so the scroll happens in the background there.
+  bool get _wantsScrollThrough {
+    if (_appSettings?.scrollThroughPage != true) return false;
+    return _activeTabIndex == structureTabIndex ||
+        _activeTabIndex == sizeTabIndex;
+  }
+
+  /// Runs the combined scroll-through pass for [gen] when it is wanted and
+  /// has not run yet: lazy content is fetched and the full-page screenshot
+  /// is taken (see [_scrollThroughAndCapture]), then the new resources are
+  /// collected once, with the DOM.
+  Future<void> _maybeScrollThroughAndCapture(int gen) async {
+    if (_disposed || !_browserReachable) return;
+    if (gen != store.current.generation || _scrollCaptureGen == gen) return;
+    if (!_wantsScrollThrough) return;
+    final b = store.current.browser;
+    final target = store.current.target;
+    final Uri? uri = b is Present<BrowserSnapshot>
+        ? b.value.url
+        : target is UrlTarget
+            ? target.url
+            : null;
+    if (uri == null) return;
+    _startScrollThroughBanner(gen);
+    await _scrollThroughAndCapture(gen);
+    if (_disposed || gen != store.current.generation) return;
+    // Lazy content swapped in during the scroll: collect it, with the DOM,
+    // and re-measure the layout (the page may have grown).
+    await _collectAndApply(gen, uri.toString(), uri, true);
+    if (_disposed || gen != store.current.generation) return;
+    _applyBrowserDerivedToMetadata();
+    collectLayout().ignore();
+  }
+
+  void _startScrollThroughBanner(int gen) {
+    _scrollThroughGen = gen;
+    _scrollThroughDismissedGen = -1;
+    notifyListeners();
+  }
+
+  /// Scrolls the page to [y] CSS pixels and waits until the scroll settled.
+  /// The native scrollTo works in view pixels, which on phones
+  /// (devicePixelRatio > 1) are not CSS pixels — scrolling by viewportHeight
+  /// there would advance only a fraction of a screen — so scroll via
+  /// JavaScript in an isolated world, with instant behavior (pages may set
+  /// scroll-behavior: smooth).
+  Future<void> _scrollPageTo(InAppWebViewController c, int y) async {
+    final world = collectorWorld(defaultTargetPlatform);
+    await c.evaluateJavascript(
+        source: 'window.scrollTo({top: $y, left: 0, behavior: "instant"})',
+        contentWorld: world);
+    for (var i = 0; i < 10; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      final cur = await c.evaluateJavascript(
+          source: 'window.scrollY', contentWorld: world);
+      final curY = double.tryParse(cur?.toString() ?? '') ?? 0;
+      if ((curY - y).abs() <= 1) return;
+    }
+  }
+
+  /// One scroll through the live page in viewport-sized steps: lazy content
+  /// (loading=lazy, IntersectionObserver) is fetched while each step is
+  /// screenshotted; the shots are stitched into one full-page image and the
+  /// original scroll position is restored. Best effort: on any failure the
+  /// top-of-page screenshot remains.
+  Future<void> _scrollThroughAndCapture(int gen) async {
+    _scrollCaptureGen = gen;
+    final c = activeWebViewController;
+    if (c == null || _disposed) return;
+    bool stale() => _disposed || gen != store.current.generation;
+    try {
+      final dims = await c.evaluateJavascript(
+          source: '([Math.ceil(Math.max(document.scrollingElement ? '
+              'document.scrollingElement.scrollHeight : 0, document.body ? '
+              'document.body.scrollHeight : 0)), window.innerHeight, '
+              'window.innerWidth, Math.round(window.scrollY)]).join(",")',
+          contentWorld: collectorWorld(defaultTargetPlatform));
+      final parts = (dims?.toString() ?? '').split(',');
+      if (parts.length < 4) return;
+      final pageH = double.tryParse(parts[0]) ?? 0;
+      final vh = double.tryParse(parts[1]) ?? 0;
+      final iw = double.tryParse(parts[2]) ?? 0;
+      final oldY = double.tryParse(parts[3]) ?? 0;
+      if (pageH <= 0 || vh <= 0 || iw <= 0) return;
+      final shots = <(Uint8List shot, double offset)>[];
+      // How much page one shot covers. The snapshot is the web view's own
+      // bounds, which can be shorter than window.innerHeight, so the step
+      // follows the first shot's aspect ratio (it covers iw CSS px of
+      // width) instead of assuming innerHeight.
+      var step = vh;
+      var y = 0.0;
+      while (y < pageH && shots.length < _maxFullPageShots) {
+        if (stale()) return;
+        await _scrollPageTo(c, y.round());
+        // Let the new scroll position render and lazy content start.
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        // Where the browser actually scrolled to: rounding and clamping at
+        // the bottom make this differ from y. The stitch places each shot
+        // at its real offset, so the image stays aligned with the page.
+        final pos = await c.evaluateJavascript(
+            source: 'Math.round(window.scrollY)',
+            contentWorld: collectorWorld(defaultTargetPlatform));
+        final at = double.tryParse(pos?.toString() ?? '') ?? y;
+        final shot = await c.takeScreenshot(
+            screenshotConfiguration: _fullPageScreenshotCfg);
+        if (shot != null && shot.isNotEmpty) {
+          if (shots.isEmpty) {
+            final covered = await _coveredHeight(shot, iw);
+            if (covered != null) step = covered;
+          }
+          shots.add((shot, at));
+        }
+        y += step;
+      }
+      await _scrollPageTo(c, oldY.round());
+      if (stale() || shots.isEmpty) return;
+      final image = await stitchScreenshots(shots,
+          pageHeight: pageH, viewportHeight: step, viewportWidth: iw);
+      if (image == null) return;
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      if (stale() || bytes == null) return;
+      _fullPageShot =
+          Present(bytes.buffer.asUint8List(), source: DataSource.browser);
+      _fullPageTiles = PageShotTiles(shots, cssWidth: iw);
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Scroll-through screenshot unavailable: $e');
+    } finally {
+      // Back at the original position (or giving up): hide the banner.
+      onScrollThroughDone();
+    }
+  }
+
+  /// The CSS height a screenshot covers, given that it covers [cssWidth] of
+  /// width: from its own aspect ratio. Null when it does not decode.
+  Future<double?> _coveredHeight(Uint8List shot, double cssWidth) async {
+    try {
+      final codec = await ui.instantiateImageCodec(shot);
+      final frame = await codec.getNextFrame();
+      codec.dispose();
+      final h = cssWidth * frame.image.height / frame.image.width;
+      frame.image.dispose();
+      return h > 0 ? h.floorToDouble() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Measures the live page's boxes for the Structure tab. Dropped when the
+  /// user navigates meanwhile.
+  Future<void> collectLayout() async {
+    final target = store.current.target;
+    if (target is! UrlTarget) return;
+    final gen = store.current.generation;
+    bool stale() => _disposed || gen != store.current.generation;
+    final override = _layoutCollectOverride;
+    final controller = activeWebViewController;
+    if (override == null && controller == null) {
+      store.applyLayout(
+          gen,
+          const Unavailable(
+              UnavailableReason.notApplicable, 'needs the browser'));
+      return;
+    }
+    // A re-measure keeps the old drawing until the new result replaces it.
+    if (store.current.layout is! Present<PageLayout>) {
+      store.applyLayout(gen, const Pending());
+    }
+    Observed<PageLayout> result;
+    try {
+      final raw = override != null
+          ? await override(target.url.toString())
+          : await controller!.evaluateJavascript(
+              source: 'window.__vsv_layout && window.__vsv_layout()',
+              contentWorld: collectorWorld(defaultTargetPlatform));
+      result = parseLayoutPayload(raw, pageUrl: target.url);
+    } catch (e) {
+      result = Failed('Layout measurement failed: $e');
+    }
+    if (!stale()) store.applyLayout(gen, result);
+  }
+
   /// Loads the page once more like Lighthouse (empty cache, phone screen,
   /// quiet network) in an off-screen browser, then sizes what it could not
   /// see with the app's own lookups. Only on the user's request: it is a
@@ -4994,7 +4798,8 @@ Technical details: $message''';
       return;
     }
     store.applyFreshLoad(gen, Present(snapshot, source: DataSource.browser),
-        screenshot: _screenshotOf(raw.screenshot));
+        screenshot: _screenshotOf(raw.screenshot),
+        techniques: parseTechniqueReport(raw.techniques));
 
     // Hidden sizes, like the live load (shared lookup cache per page).
     final urls = estimateTargetsOf(store.current.freshLoad, const {},
@@ -5074,7 +4879,8 @@ Technical details: $message''';
     return controller.evaluateJavascript(
         source: dom
             ? 'window.__vsv_collect()'
-            : 'window.__vsv_collect({dom: false})');
+            : 'window.__vsv_collect({dom: false})',
+        contentWorld: collectorWorld(defaultTargetPlatform));
   }
 
   static Future<List<Map>> _nativeCookiesFromManager(String url) async {
@@ -5084,8 +4890,9 @@ Technical details: $message''';
 
   /// Our own download of a resource, measured like the browser's transfer
   /// size (compressed bytes plus headers); see [lookupTransferSize].
-  static Future<int?> _lookupResourceSize(String url) =>
-      lookupTransferSize(url, userAgent: kServerUserAgent);
+  Future<int?> _lookupResourceSize(int gen, String url) =>
+      lookupTransferSize(url,
+          userAgent: kServerUserAgent, shared: _clientFor(gen));
 
   /// The browser reported a URL change (history API / SPA route, redirect).
   /// The same document as the current navigation (R20) is nothing new; any
@@ -5199,9 +5006,19 @@ Technical details: $message''';
   void _scheduleBrowserRefreshes(int gen, String url, Uri uri) {
     _cancelBrowserRefreshes();
     final policy = _browserPoll;
+    _fullPageShot = kNoScreenshot;
+    _fullPageTiles = null;
+    // Screenshot of the top of the page right away, without scrolling; the
+    // Size and Structure tabs show it until the full-page capture is done.
     _captureLiveScreenshot(gen).ignore();
+    // Measure the layout right away too: the Structure tab shows the
+    // wireframe as soon as the page loaded, not only after the network went
+    // quiet. The poll below re-measures once the page settled (and after the
+    // scroll-through pass changed the page).
+    collectLayout().ignore();
     if (!policy.enabled) {
       store.markBrowserSettled(gen);
+      _maybeScrollThroughAndCapture(gen).ignore();
       return;
     }
     bool stale() => _disposed || gen != store.current.generation;
@@ -5227,17 +5044,17 @@ Technical details: $message''';
           lastChange = now;
         }
         if (policy.done(elapsed: now, sinceLastChange: now - lastChange)) {
-          // Use the browser's own lazy loading once: scroll through the
-          // page so loading=lazy / IntersectionObserver content is fetched
-          // and measured, then keep collecting until it is quiet again.
-          if (!scrolled && (_appSettings?.scrollToLoadLazy ?? false)) {
+          // One scroll through the page — only while a tab that shows the
+          // screenshot is open: lazy content (loading=lazy,
+          // IntersectionObserver) is fetched and measured and the full-page
+          // screenshot is taken in the same pass; collecting then continues
+          // until it is quiet again.
+          if (!scrolled && _wantsScrollThrough) {
             scrolled = true;
-            await _scrollThroughPage();
+            _startScrollThroughBanner(gen);
+            await _scrollThroughAndCapture(gen);
             if (stale()) return;
             collectDom = true;
-            _scrollThroughGen = gen;
-            _scrollThroughDismissedGen = -1;
-            notifyListeners();
             signature = _browserSignature();
             lastChange = clock.elapsed;
             next();
@@ -5245,6 +5062,8 @@ Technical details: $message''';
           }
           store.markBrowserSettled(gen);
           _captureLiveScreenshot(gen).ignore();
+          _maybeScrollThroughAndCapture(gen).ignore();
+          collectLayout().ignore();
         } else {
           next();
         }
@@ -5254,25 +5073,13 @@ Technical details: $message''';
     next();
   }
 
-  /// Scrolls the live page to the bottom and back to the top once, so lazy
-  /// content loads and the resource observer measures it. The polling loop
-  /// picks the new resources up; the scroll itself needs no awaiting here.
-  Future<void> _scrollThroughPage() async {
-    final c = activeWebViewController;
-    if (c == null) return;
-    try {
-      await c.evaluateJavascript(
-          source:
-              'window.__vsv_scrollThrough && window.__vsv_scrollThrough(true)');
-    } catch (_) {}
-  }
-
-  /// Banner text shown above the browser view when the page was scrolled
+  /// Banner text shown above the browser view when the page is scrolled
   /// automatically once.
   static const String scrollThroughBannerText =
-      'Scrolling the page once so lazy images and embeds loaded and could be '
-      'measured in the Page size tab. Turn off in Settings → Behavior → '
-      '"Load lazy content".';
+      'Scrolling the page once in the background: lazy images and embeds are '
+      'fetched and measured (Size tab) and a full-page screenshot is taken '
+      '(Size and Structure tabs). Turn off in Settings → Behavior → '
+      '"Scroll page once".';
 
   /// Generation whose page was scrolled through automatically (-1 = none).
   int _scrollThroughGen = -1;
@@ -5308,8 +5115,55 @@ Technical details: $message''';
   /// load, for engines whose page cannot read its own status (WebKit).
   ({int gen, int status})? _browserHttpError;
 
-  /// The browser started loading a new main-frame document.
-  void onBrowserLoadStart() => _browserHttpError = null;
+  /// The browser started loading a new main-frame document ([url] when
+  /// known: an in-view navigation starts its generation only later, so the
+  /// load start is matched to the page by URL).
+  void onBrowserLoadStart([Uri? url]) {
+    _browserHttpError = null;
+    _loadStartGen = store.current.generation;
+    _loadStartUrl = url;
+    _loadStartAt = DateTime.now();
+    _loadStartSeq++;
+  }
+
+  /// Counts main-frame load starts. A native callback reads it on entry and
+  /// hands it back with the request, so a request that waited (for the
+  /// WebView's URL) across a navigation or reload is dropped.
+  int get loadStartSeq => _loadStartSeq;
+  int _loadStartSeq = 0;
+
+  int? _loadStartGen;
+  Uri? _loadStartUrl;
+  DateTime? _loadStartAt;
+
+  /// The page asked for a native permission (the browser denied it). Only
+  /// recorded when the WebView's main frame ([mainFrameUrl]) is the page
+  /// being inspected; a request from a page already left is dropped. The
+  /// request's own [origin] may differ (embedded frames).
+  void onBrowserPermissionRequest(
+      String origin, List<String> resources, Uri? mainFrameUrl,
+      {required int loadSeq}) {
+    if (_disposed ||
+        loadSeq != _loadStartSeq ||
+        mainFrameUrl == null ||
+        !_storeCovers(mainFrameUrl)) {
+      return;
+    }
+    final start = _loadStartAt;
+    final startUrl = _loadStartUrl;
+    final startBelongs = start != null &&
+        (startUrl != null
+            ? _storeCovers(startUrl)
+            : _loadStartGen == store.current.generation);
+    store.addPermissionRequest(
+        store.current.generation,
+        PermissionRequestEvent(
+          origin: origin,
+          resources: resources,
+          sinceLoadStart:
+              startBelongs ? DateTime.now().difference(start) : null,
+        ));
+  }
 
   /// The WebView received an HTTP error for the main frame.
   void onBrowserMainFrameHttpError(int status) =>

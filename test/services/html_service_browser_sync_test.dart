@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart'
+    show PermissionResourceType;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:view_source_vibe/models/app_tab.dart';
 import 'package:view_source_vibe/services/derive/network_quiet.dart';
 import 'package:view_source_vibe/models/inspection/browser_snapshot.dart';
 import 'package:view_source_vibe/models/inspection/observed.dart';
@@ -12,6 +15,7 @@ import 'package:view_source_vibe/services/collectors/browser_loader.dart';
 import 'package:view_source_vibe/services/derive/cookies.dart';
 import 'package:view_source_vibe/services/html_service.dart';
 import 'package:view_source_vibe/services/inspection_store.dart';
+import 'package:view_source_vibe/services/permission_resources.dart';
 
 import 'html_service_lifecycle_test.dart'
     show
@@ -98,7 +102,7 @@ void main() {
   HtmlService make(
       {NetworkQuietPolicy? poll,
       Duration? late,
-      bool scrollToLoadLazy = false,
+      bool scrollThroughPage = false,
       bool cleanCookies = false,
       Future<void> Function()? deleteAllCookies}) {
     final s = HtmlService(
@@ -119,7 +123,7 @@ void main() {
     );
     s.setAppSettings(AppSettings()
       ..useBrowserByDefault = true
-      ..scrollToLoadLazy = scrollToLoadLazy
+      ..scrollThroughPage = scrollThroughPage
       ..cleanCookies = cleanCookies);
     return s;
   }
@@ -150,8 +154,8 @@ void main() {
     test('cookies are deleted before every URL load when enabled', () async {
       var deletions = 0;
       service.dispose();
-      service = make(
-          cleanCookies: true, deleteAllCookies: () async => deletions++);
+      service =
+          make(cleanCookies: true, deleteAllCookies: () async => deletions++);
       await service.loadUrl('https://a.test/');
       fetcher.pending.last
           .complete(okSnapshot('https://a.test/', '<html>S</html>'));
@@ -330,6 +334,82 @@ void main() {
     });
   });
 
+  group('structure layout timing', () {
+    const layoutJson = '{"v":1,"vw":1,"vh":1,"w":10,"h":20,"total":0,'
+        '"blocks":[{"k":"frame","x":0,"y":0,"w":5,"h":5,"d":1,"n":0}]}';
+
+    HtmlService makeWithLayout(NetworkQuietPolicy poll, List<String> calls) {
+      final s = HtmlService(
+        store: store,
+        serverFetcher: fetcher,
+        browserLoader: loader,
+        metadataExtractor: (html, baseUrl, {headers}) async => {'title': html},
+        browserCollect: (url) => collect(url),
+        layoutCollect: (url) async {
+          calls.add(url);
+          return layoutJson;
+        },
+        nativeCookies: (url) => native(url),
+        browserPlatform: BrowserPlatform.macos,
+        browserPoll: poll,
+        lateCollectDelay: const Duration(milliseconds: 10),
+        spaSettleDelay: Duration.zero,
+      );
+      s.setAppSettings(AppSettings()
+        ..useBrowserByDefault = true
+        ..scrollThroughPage = false);
+      return s;
+    }
+
+    test('the layout is measured as soon as the page loads, and re-measured '
+        'once the network went quiet', () async {
+      service.dispose();
+      final calls = <String>[];
+      service = makeWithLayout(once(60), calls);
+      await loadAndAnswer('https://a.test/');
+      await service.syncWebViewState('https://a.test/');
+      await pumpEventQueue();
+      // Measured right at sync — no waiting for the page to settle.
+      expect(calls, hasLength(1));
+      expect(store.current.layout, isA<Present>());
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await pumpEventQueue();
+      // Re-measured when the page settled.
+      expect(calls, hasLength(2));
+    });
+
+    test('activating the Structure tab re-measures once settled', () async {
+      service.dispose();
+      final calls = <String>[];
+      service = makeWithLayout(once(20), calls);
+      await loadAndAnswer('https://a.test/');
+      await service.syncWebViewState('https://a.test/');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await pumpEventQueue();
+      expect(store.current.browserSettled, isTrue);
+      // One measure at sync, one when the page settled.
+      expect(calls, hasLength(2));
+      service.setActiveTabIndex(service.tabIndexOf(AppTab.structure));
+      await pumpEventQueue();
+      expect(calls, hasLength(3));
+    });
+
+    test('activating the Structure tab before settling does not re-measure',
+        () async {
+      service.dispose();
+      final calls = <String>[];
+      service = makeWithLayout(once(1000), calls);
+      await loadAndAnswer('https://a.test/');
+      await service.syncWebViewState('https://a.test/');
+      await pumpEventQueue();
+      // Measured once at sync; the tab switch before settling adds nothing.
+      expect(calls, hasLength(1));
+      service.setActiveTabIndex(service.tabIndexOf(AppTab.structure));
+      await pumpEventQueue();
+      expect(calls, hasLength(1));
+    });
+  });
+
   group('refreshes', () {
     test(
         'a refresh merges: startTime/duration of the first sync survive '
@@ -366,10 +446,11 @@ void main() {
     });
 
     test(
-        'scrollToLoadLazy: when the load is quiet, the page is scrolled once '
-        'and polling continues until the lazy loads are in', () async {
+        'scrollThroughPage: when the load is quiet and a screenshot tab is '
+        'open, the page is scrolled once and polling continues until the '
+        'lazy loads are in', () async {
       service.dispose();
-      service = make(poll: once(20), scrollToLoadLazy: true);
+      service = make(poll: once(20), scrollThroughPage: true);
       var n = 0;
       collect = (url) async {
         n++;
@@ -390,17 +471,19 @@ void main() {
       };
       await loadAndAnswer('https://a.test/');
       await service.syncWebViewState('https://a.test/');
+      // The scroll-through runs only while the Size or Structure tab is open.
+      service.setActiveTabIndex(service.tabIndexOf(AppTab.size));
       await Future<void>.delayed(const Duration(milliseconds: 200));
       await pumpEventQueue();
       // initial sync + first poll + post-scroll poll, then settled
       expect(collectCalls.length, greaterThanOrEqualTo(3));
       expect(store.current.browserSettled, isTrue);
-      final names =
-          service.resourceTimelineData.map((r) => r['name']).toSet();
+      final names = service.resourceTimelineData.map((r) => r['name']).toSet();
       expect(names, contains('https://a.test/lazy.gif'));
       // The banner explains the scroll and how to disable it.
       expect(HtmlService.scrollThroughBannerText, contains('Settings'));
-      expect(HtmlService.scrollThroughBannerText, contains('Load lazy content'));
+      expect(
+          HtmlService.scrollThroughBannerText, contains('Scroll page once'));
       // The scroll-through raised the banner for the current page.
       expect(service.showScrollThroughBanner, isTrue);
       // Back at the top, the page reports it: the banner goes away.
@@ -415,6 +498,29 @@ void main() {
       expect(service.showScrollThroughBanner, isTrue);
       service.dismissScrollThroughBanner();
       expect(service.showScrollThroughBanner, isFalse);
+    });
+
+    test('the scroll-through pass runs only on the Size/Structure tab, '
+        'also when switched to after the page settled', () async {
+      service.dispose();
+      service = make(poll: once(20), scrollThroughPage: true);
+      collect = (url) async => payload(url: url);
+      await loadAndAnswer('https://a.test/');
+      await service.syncWebViewState('https://a.test/');
+      // Still on the Browser tab: no scroll pass at settle.
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await pumpEventQueue();
+      expect(store.current.browserSettled, isTrue);
+      expect(service.showScrollThroughBanner, isFalse);
+      final callsAtSettle = collectCalls.length;
+
+      // Switch to the Size tab: the pass runs in the background and the
+      // lazy content is collected afterwards.
+      service.setActiveTabIndex(service.tabIndexOf(AppTab.size));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await pumpEventQueue();
+      expect(service.showScrollThroughBanner, isTrue);
+      expect(collectCalls.length, greaterThan(callsAtSettle));
     });
 
     test('a refresh whose collect completes after navigation is dropped',
@@ -897,6 +1003,87 @@ void main() {
       await loadAndAnswer('https://b.test/');
       await service.syncWebViewState('https://b.test/');
       expect(browserOf(service).mainStatus, isA<Unavailable<int>>());
+    });
+  });
+
+  group('permission requests', () {
+    test('a request is recorded for the current page', () async {
+      await loadAndAnswer('https://a.test/');
+      service.onBrowserLoadStart();
+      service.onBrowserPermissionRequest('https://a.test',
+          ['camera', 'microphone'], Uri.parse('https://a.test/'),
+          loadSeq: service.loadStartSeq);
+      final r = store.current.permissionRequests.single;
+      expect(r.origin, 'https://a.test');
+      expect(r.resources, ['camera', 'microphone']);
+      expect(r.sinceLoadStart, greaterThanOrEqualTo(Duration.zero));
+    });
+
+    test('a request that waited for getUrl across a load start is dropped',
+        () async {
+      await loadAndAnswer('https://a.test/');
+      final seq = service.loadStartSeq; // read at native-callback entry
+      service.onBrowserLoadStart(Uri.parse('https://a.test/')); // reload
+      service.onBrowserPermissionRequest(
+          'https://a.test', ['camera'], Uri.parse('https://a.test/'),
+          loadSeq: seq);
+      expect(store.current.permissionRequests, isEmpty);
+    });
+
+    test('without a load start the time is unknown', () async {
+      await loadAndAnswer('https://a.test/');
+      service.onBrowserPermissionRequest(
+          'https://a.test', ['geolocation'], Uri.parse('https://a.test/'),
+          loadSeq: service.loadStartSeq);
+      expect(store.current.permissionRequests.single.sinceLoadStart, isNull);
+    });
+
+    test(
+        'a late request from the page left is dropped; one from the new page is kept',
+        () async {
+      await loadAndAnswer('https://a.test/');
+      service.onBrowserPermissionRequest(
+          'https://a.test', ['camera'], Uri.parse('https://a.test/'),
+          loadSeq: service.loadStartSeq);
+      await loadAndAnswer('https://b.test/');
+      expect(store.current.permissionRequests, isEmpty);
+      service.onBrowserPermissionRequest(
+          'https://a.test', ['camera'], Uri.parse('https://a.test/'),
+          loadSeq: service.loadStartSeq);
+      expect(store.current.permissionRequests, isEmpty);
+      // A third-party frame on page B: origin differs, main frame is B.
+      service.onBrowserPermissionRequest(
+          'https://maps.test', ['geolocation'], Uri.parse('https://b.test/'),
+          loadSeq: service.loadStartSeq);
+      expect(
+          store.current.permissionRequests.single.origin, 'https://maps.test');
+    });
+
+    test('a load start of the previous page gives unknown', () async {
+      await loadAndAnswer('https://a.test/');
+      service.onBrowserLoadStart(Uri.parse('https://a.test/'));
+      await loadAndAnswer('https://b.test/');
+      service.onBrowserPermissionRequest(
+          'https://b.test', ['camera'], Uri.parse('https://b.test/'),
+          loadSeq: service.loadStartSeq);
+      expect(store.current.permissionRequests.single.sinceLoadStart, isNull);
+    });
+  });
+
+  group('permission resource names', () {
+    test('camera, microphone, both, geolocation and others', () {
+      expect(
+          permissionResourceNames([PermissionResourceType.CAMERA]), ['camera']);
+      expect(permissionResourceNames([PermissionResourceType.MICROPHONE]),
+          ['microphone']);
+      expect(
+          permissionResourceNames(
+              [PermissionResourceType.CAMERA_AND_MICROPHONE]),
+          ['camera', 'microphone']);
+      expect(permissionResourceNames([PermissionResourceType.GEOLOCATION]),
+          ['geolocation']);
+      expect(permissionResourceNames([PermissionResourceType.NOTIFICATIONS]),
+          ['notifications']);
     });
   });
 }

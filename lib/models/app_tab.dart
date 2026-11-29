@@ -19,6 +19,7 @@ enum AppTab {
   media(TabGroup.page, 'Media', Icons.perm_media_outlined, 'media'),
   services(TabGroup.page, 'Services', Icons.layers_outlined, 'services'),
   reader(TabGroup.page, 'Reader', Icons.chrome_reader_mode, 'reader'),
+  structure(TabGroup.code, 'Structure', Icons.dashboard_outlined, 'structure'),
   domTree(TabGroup.code, 'DOM Tree', Icons.account_tree_outlined, 'dom-tree'),
   source(TabGroup.code, 'Source', Icons.code, 'source'),
   size(TabGroup.network, 'Size', Icons.scale_outlined, 'page-size'),
@@ -28,6 +29,8 @@ enum AppTab {
   privacy(TabGroup.trust, 'Privacy', Icons.privacy_tip_outlined, 'privacy'),
   sovereignty(TabGroup.trust, 'Sovereignty', Icons.public, 'sovereignty'),
   security(TabGroup.trust, 'Security', Icons.security, 'security'),
+  permissions(TabGroup.trust, 'Permissions',
+      Icons.admin_panel_settings_outlined, 'permissions'),
   cookies(TabGroup.trust, 'Cookies', Icons.cookie_outlined, 'cookies');
 
   final TabGroup group;
@@ -59,6 +62,7 @@ List<AppTab> visibleTabsFor({
           AppTab.privacy =>
             metadata,
           AppTab.reader => isHtml,
+          AppTab.structure => browser && isHtml,
           AppTab.domTree => isHtmlOrXml,
           AppTab.source => true,
           AppTab.headers ||
@@ -66,6 +70,7 @@ List<AppTab> visibleTabsFor({
           AppTab.probe ||
           AppTab.sovereignty ||
           AppTab.security ||
+          AppTab.permissions ||
           AppTab.cookies =>
             server,
         })
