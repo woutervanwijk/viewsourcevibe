@@ -1,10 +1,11 @@
 # Changelog
 
-All notable, user-facing changes to View Source Vibe are documented here.
+All notable, user-facing changes to PageSleuth (formerly View Source Vibe) are documented here.
 
 ## 2.0.0
 
 ### New
+- **Renamed to PageSleuth** (formerly View Source Vibe). Bundle IDs and the `viewsourcevibe://` URL scheme are unchanged.
 - **Redesigned UI, icon**
 - **Central data point**: one reactive store per page load holding the browser, server and file results (with a generation, so stale results are dropped).
 - **Reader** tab (HTML pages): renders the page as a clean article using Readability.js, extracted from the live browser view when available. Links in the article open in the Browser tab.

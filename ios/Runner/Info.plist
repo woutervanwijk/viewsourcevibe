@@ -88,7 +88,7 @@
   <true/>
 
   <key>NSPhotoLibraryUsageDescription</key>
-  <string>View Source Vibe needs access to your photo library to let you select images and media files to view their source.</string>
+  <string>PageSleuth needs access to your photo library to let you select images and media files to view their source.</string>
 
   <key>LSHandlesURLsInBackground</key>
   <true/>
@@ -96,7 +96,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>View Source Vibe</string>
+	<string>PageSleuth</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -104,7 +104,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>View Source Vibe</string>
+	<string>PageSleuth</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

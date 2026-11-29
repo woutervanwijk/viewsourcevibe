@@ -38,7 +38,7 @@
 		<string>com.apple.share-services</string>
 	</dict>
 	<key>CFBundleDisplayName</key>
-	<string>View Source Vibe</string>
+	<string>PageSleuth</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
 	<key>CFBundleVersion</key>

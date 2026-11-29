@@ -1,7 +1,7 @@
-# View Source Vibe
+# PageSleuth
 *Web page explorer*
 
-Viewing the source of a webpage is sooooo early 2026!! Just use View Source Vibe to easily see what's in the page, without looking at the source. Of course we included a source code viewer and a DOM Tree, but you probably don't need them for most quick glances, because of our easy to use exploring tools.
+Viewing the source of a webpage is sooooo early 2026!! Just use PageSleuth to easily see what's in the page, without looking at the source. Of course we included a source code viewer and a DOM Tree, but you probably don't need them for most quick glances, because of our easy to use exploring tools.
 
 In a nice user interface you can easily view:
 - Page Metadata like title, description, colors, thumbnail, icon, Open Graph
@@ -46,7 +46,7 @@ Or download a macOS or Windows build from [GitHub Releases](https://github.com/w
 
 **Web Page Explorer — source, tech stack, trackers and hosting, on any device**
 
-View Source Vibe lets you explore any web page or local file: read its source, walk its DOM, and see what it's built with, who it talks to and where it's hosted. Built with Flutter, it brings a desktop-class inspection experience to your phone, tablet and desktop.
+PageSleuth lets you explore any web page or local file: read its source, walk its DOM, and see what it's built with, who it talks to and where it's hosted. Built with Flutter, it brings a desktop-class inspection experience to your phone, tablet and desktop.
 
 [![Flutter](https://img.shields.io/badge/Built%20with-Flutter-blue)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/Platform-iOS%20%7C%20Android%20%7C%20macOS%20%7C%20Windows-green)](https://flutter.dev/multi-platform)
@@ -91,7 +91,7 @@ Each page opens into a set of tabs:
 1. **Enter a URL** or pick a local file to start.
 2. **Browse** the web comfortably in the built-in browser.
 3. **Switch Tabs** to explore Source, DOM, Services, Privacy, Sovereignty, Media or Network details.
-4. **Share** content from other apps to "View Source Vibe" for instant analysis.
+4. **Share** content from other apps to "PageSleuth" for instant analysis.
 
 ## 🖥️ Desktop Releases
 
@@ -136,8 +136,8 @@ flutter run
 Released under the MIT License (see [LICENSE](LICENSE)). Third-party data and
 packages are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-The name "View Source Vibe" and the app icon are not covered by the MIT
+The name "PageSleuth" and the app icon are not covered by the MIT
 License: you may fork and modify the code, but please don't publish a copy
 under the same name or icon, or in a way that suggests it is the original app.
 
-*View Source Vibe - Your pocket web page explorer.* 🚀
+*PageSleuth - Your pocket web page explorer.* 🚀

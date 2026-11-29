@@ -1,6 +1,6 @@
 # 🚀 CI/CD Setup with Fastlane and GitHub Actions
 
-This guide explains how to set up and use the CI/CD pipelines for ViewSourceVibe.
+This guide explains how to set up and use the CI/CD pipelines for PageSleuth.
 
 ## 📋 Table of Contents
 

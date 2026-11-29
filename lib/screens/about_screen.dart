@@ -80,7 +80,7 @@ class AboutScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    'View Source Vibe',
+                    'PageSleuth',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
                   ),
@@ -103,7 +103,7 @@ class AboutScreen extends StatelessWidget {
                             final messenger = ScaffoldMessenger.of(context);
                             try {
                               await UnifiedSharingService.shareText(
-                                  'Check out View Source Vibe! 🚀 An easy-to-use web page explorer. See the source, tech stack, trackers and hosting of any page.\n\nGet it here: https://github.com/woutervanwijk/viewsourcevibe');
+                                  'Check out PageSleuth! 🚀 An easy-to-use web page explorer. See the source, tech stack, trackers and hosting of any page.\n\nGet it here: https://github.com/woutervanwijk/viewsourcevibe');
                             } catch (e) {
                               messenger.showSnackBar(
                                 SnackBar(content: Text('Error sharing: $e')),
@@ -138,7 +138,7 @@ class AboutScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            "Viewing the source of a webpage is sooooo early 2026!! Just use View Source Vibe to easily see what's in the page, without looking at the source. Of course we included a source code viewer and a DOM Tree, but you probably don't need them for most quick glances, because of our easy to use exploring tools",
+                            "Viewing the source of a webpage is sooooo early 2026!! Just use PageSleuth to easily see what's in the page, without looking at the source. Of course we included a source code viewer and a DOM Tree, but you probably don't need them for most quick glances, because of our easy to use exploring tools",
                             style: bodyStyle,
                           ),
                           SizedBox(height: 12),
@@ -217,7 +217,7 @@ class AboutScreen extends StatelessWidget {
                           const SizedBox(height: 8),
                           Text(
                             'Released under the MIT License. The name and icon of '
-                            'View Source Vibe are not covered by that license.',
+                            'PageSleuth are not covered by that license.',
                             style: TextStyle(
                                 fontSize: 14, color: scheme.onSurfaceVariant),
                           ),
@@ -232,7 +232,7 @@ class AboutScreen extends StatelessWidget {
                           color: scheme.onSurfaceVariant),
                       onTap: () => showLicensePage(
                         context: context,
-                        applicationName: 'View Source Vibe',
+                        applicationName: 'PageSleuth',
                       ),
                     ),
                   ]),

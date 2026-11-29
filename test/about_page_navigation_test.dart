@@ -20,7 +20,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.widgetWithText(AppBar, 'About'), findsOneWidget);
-    expect(find.text('View Source Vibe'), findsOneWidget);
+    expect(find.text('PageSleuth'), findsOneWidget);
     expect(find.text('KEY FEATURES'), findsOneWidget);
     expect(find.textContaining('© '), findsOneWidget);
 

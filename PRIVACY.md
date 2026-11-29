@@ -1,14 +1,14 @@
-# Privacy Policy for View Source Vibe
+# Privacy Policy for PageSleuth
 
 **Last updated: February 19, 2026**
 
-View Source Vibe ("we", "our", or "us") is committed to protecting your privacy. This Privacy Policy explains how our application handles your information.
+PageSleuth ("we", "our", or "us") is committed to protecting your privacy. This Privacy Policy explains how our application handles your information.
 
 ## Data Collection and Use
 
 **We do not collect, store, share, or sell any personal data.**
 
-View Source Vibe functions entirely locally on your device. The application allows you to view the source code of websites and extract metadata. All processing of HTML, RSS feeds, and other content happens directly on your device.
+PageSleuth functions entirely locally on your device. The application allows you to view the source code of websites and extract metadata. All processing of HTML, RSS feeds, and other content happens directly on your device.
 
 - **No Account Required:** You do not need to create an account to use the app.
 - **No Analytics:** We do not use third-party analytics services to track your usage.
@@ -25,7 +25,7 @@ Your browsing history and the URLs you visit are stored locally on your device f
 
 ## Plain HTTP and TLS
 
-View Source Vibe can open plain `http://` URLs on purpose: inspecting the source of non-HTTPS sites is core functionality of the app. On Android this is enabled via `network_security_config.xml` (`cleartextTrafficPermitted`), on Apple platforms via `NSAllowsArbitraryLoads`. This does **not** weaken HTTPS: TLS certificates for `https://` connections are strictly validated against the system trust store. If a server presents an invalid or untrusted certificate, the app asks you explicitly before accepting it, and that acceptance only lasts for the current session. Within the in-app browser only `http:` and `https:` navigation is allowed; `data:`, `blob:`, `file:`, `javascript:` and other schemes are blocked.
+PageSleuth can open plain `http://` URLs on purpose: inspecting the source of non-HTTPS sites is core functionality of the app. On Android this is enabled via `network_security_config.xml` (`cleartextTrafficPermitted`), on Apple platforms via `NSAllowsArbitraryLoads`. This does **not** weaken HTTPS: TLS certificates for `https://` connections are strictly validated against the system trust store. If a server presents an invalid or untrusted certificate, the app asks you explicitly before accepting it, and that acceptance only lasts for the current session. Within the in-app browser only `http:` and `https:` navigation is allowed; `data:`, `blob:`, `file:`, `javascript:` and other schemes are blocked.
 
 ## Changes to This Policy
 

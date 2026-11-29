@@ -2,7 +2,7 @@
 
 set -e  # Exit on error
 
-echo "=== View Source Vibe Desktop Build ==="
+echo "=== PageSleuth Desktop Build ==="
 echo ""
 
 # Colors for output
@@ -34,10 +34,10 @@ build_platform() {
 }
 
 # Build macOS
-if build_platform "macos" "Output: build/View Source Vibe.app"; then
-    rm -drf "build/View Source Vibe.app" 2>/dev/null || true
-    mv "build/macos/Build/Products/Release/View Source Vibe.app" "build/View Source Vibe.app" 2>/dev/null
-    echo -e "${GREEN}  Moved to: build/View Source Vibe.app${NC}"
+if build_platform "macos" "Output: build/PageSleuth.app"; then
+    rm -drf "build/PageSleuth.app" 2>/dev/null || true
+    mv "build/macos/Build/Products/Release/PageSleuth.app" "build/PageSleuth.app" 2>/dev/null
+    echo -e "${GREEN}  Moved to: build/PageSleuth.app${NC}"
 else
     echo -e "${RED}macOS build failed, continuing...${NC}"
 fi
@@ -60,7 +60,7 @@ echo ""
 echo -e "${GREEN}=== Build Complete ===${NC}"
 echo ""
 echo "Build Outputs:"
-echo "  • macOS:   $(pwd)/build/View Source Vibe.app"
+echo "  • macOS:   $(pwd)/build/PageSleuth.app"
 echo "  • Windows: $(pwd)/build/windows/runner/Release/"
 echo "  • Linux:   $(pwd)/build/linux/x64/release/bundle/"
 echo ""
