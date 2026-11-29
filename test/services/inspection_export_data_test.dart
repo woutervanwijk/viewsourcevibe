@@ -167,7 +167,7 @@ void main() {
       expect(a.findFile('source/diff.patch'), isNotNull);
       final probe = json(a, 'network/probe.json')['value'];
       expect((probe['hops'] as List).length, 3);
-      expect(probe['userAgent'], contains('ViewSourceVibe'));
+      expect(probe['userAgent'], contains('PageSleuth'));
       expect(probe['finalUrl']['value'], 'https://example.com/');
       final robots = json(a, 'analysis/robots-sitemap.json');
       expect(robots['value']['disallow'], '1 disallow');

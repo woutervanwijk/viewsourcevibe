@@ -364,7 +364,7 @@ class BatchRunner extends ChangeNotifier {
     if (dir == null || _rows.isEmpty) return null;
     final now = DateTime.now().toUtc();
     // One name per run: a repeated export overwrites it.
-    final file = File(path.join(dir.path, 'viewsourcevibe-batch-$_stamp.zip'));
+    final file = File(path.join(dir.path, 'pagesleuth-batch-$_stamp.zip'));
     final rows = List.of(_rows);
     final encoder = ZipFileEncoder()..create(file.path);
     try {

@@ -1,6 +1,6 @@
-# View Source Vibe - AI Agent Instructions
+# PageSleuth - AI Agent Instructions
 
-Context, architecture and coding standards for AI assistants working on **View Source Vibe**.
+Context, architecture and coding standards for AI assistants working on **PageSleuth**.
 
 ## Project Overview
 Cross-platform (iOS, Android, macOS, Windows, Linux) Flutter app to inspect web pages and view source (HTML, CSS, JS, XML, JSON), analyze DOM trees, and extract tech stacks/metadata from URLs or local files. Relies on in-app browsers, DOM parsing, and deep linking.

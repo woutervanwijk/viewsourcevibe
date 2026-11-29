@@ -753,7 +753,7 @@ The iOS Share Extension provided a file path that the main app cannot access dir
 
 3. **Advanced - Use "Open With"**
    - Long-press the file in the original app
-   - Choose "Open With" → "ViewSourceVibe"
+   - Choose "Open With" → "PageSleuth"
 
 📝 Technical Details:
 The Share Extension should read the file content and pass it as bytes, not just the file path. This is an iOS Share Extension configuration issue.

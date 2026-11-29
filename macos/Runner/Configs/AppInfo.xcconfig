@@ -5,7 +5,7 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = View Source Vibe
+PRODUCT_NAME = PageSleuth
 
 // The application's bundle identifier
 PRODUCT_BUNDLE_IDENTIFIER = info.wouter.viewSourceVibe

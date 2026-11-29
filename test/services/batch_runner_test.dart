@@ -188,7 +188,7 @@ void main() {
     final zip1 = await r.writeZip();
     final zip2 = await r.writeZip();
     expect(zip2!.path, zip1!.path);
-    expect(zip1.path, matches(RegExp(r'viewsourcevibe-batch-\d{14}\.zip$')));
+    expect(zip1.path, matches(RegExp(r'pagesleuth-batch-\d{14}\.zip$')));
     expect(dirs[0].listSync().whereType<File>(), hasLength(1));
     await r.run([Uri.parse('https://b.test/')], options: fast);
     expect(dirs[0].existsSync(), isFalse);

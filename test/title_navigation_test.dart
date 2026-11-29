@@ -41,7 +41,7 @@ void main() {
       final appBarFinder = find.byType(AppBar);
       expect(appBarFinder, findsOneWidget);
 
-      final titleText = find.text('View Source Vibe');
+      final titleText = find.text('PageSleuth');
       expect(titleText, findsOneWidget);
 
       // Tap the title text directly (the GestureDetector should handle the tap)
@@ -77,7 +77,7 @@ void main() {
       final appBarFinder = find.byType(AppBar);
       expect(appBarFinder, findsOneWidget);
 
-      final titleText = find.text('View Source Vibe');
+      final titleText = find.text('PageSleuth');
       expect(titleText, findsOneWidget);
 
       // One row: icon, then the name on one line.

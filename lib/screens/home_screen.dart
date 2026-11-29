@@ -510,7 +510,7 @@ class HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       ),
                       const SizedBox(width: 10),
                       const Text(
-                        'View Source Vibe',
+                        'PageSleuth',
                         style: TextStyle(
                             fontSize: 18, fontWeight: FontWeight.w600),
                       ),

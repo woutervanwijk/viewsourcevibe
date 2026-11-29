@@ -126,7 +126,7 @@ String batchSummaryHtml(List<BatchRow> rows, {required DateTime exportedAt}) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>View Source Vibe batch summary</title>
+  <title>PageSleuth batch summary</title>
   $reportCss
 </head>
 <body>

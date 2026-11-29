@@ -225,7 +225,7 @@ class SettingsScreen extends StatelessWidget {
                     _settingsTile(
                       context: context,
                       icon: Icons.info_outline,
-                      title: 'About View Source Vibe',
+                      title: 'About PageSleuth',
                       description:
                           'Learn more about the app and development process',
                       onTap: () => _navigateToAboutScreen(context),

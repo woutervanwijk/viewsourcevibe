@@ -41,7 +41,7 @@ void main() {
       expect(find.text('https://example.com/'), findsWidgets);
       expect(find.textContaining('93.184.216.34'), findsOneWidget);
       expect(find.textContaining('42 ms (measured by the app'), findsOneWidget);
-      expect(find.textContaining('ViewSourceVibe/'), findsOneWidget);
+      expect(find.textContaining('PageSleuth/'), findsOneWidget);
       expect(find.text('robots 200'), findsOneWidget);
       expect(find.text('1 disallow'), findsOneWidget);
       expect(find.text('2 requests'), findsOneWidget);

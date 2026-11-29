@@ -352,7 +352,7 @@ class InspectionExportService {
         .replaceAll(RegExp(r'[:.]'), '-')
         .replaceAll('T', '_')
         .replaceFirst(RegExp(r'Z$'), 'Z');
-    return 'viewsourcevibe-$slug-$stamp.zip';
+    return 'pagesleuth-$slug-$stamp.zip';
   }
 
   static Object? _jsonSafe(Object? value) {
@@ -535,13 +535,13 @@ class InspectionExportService {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>View Source Vibe Inspection</title>
+  <title>PageSleuth Inspection</title>
   CSS_PLACEHOLDER
 </head>
 <body>
 <main>
   <h1>Inspection Package</h1>
-  <p class="muted">Exported ${_escape(manifest['exportedAt'])} by View Source Vibe.</p>
+  <p class="muted">Exported ${_escape(manifest['exportedAt'])} by PageSleuth.</p>
   ${manifest['blockPage'] is Map ? '<div class="card"><strong>Not the site:</strong> ${_escape((manifest['blockPage'] as Map)['detail'])}.</div>' : ''}
 
   <section class="grid">

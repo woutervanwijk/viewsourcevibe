@@ -62,7 +62,7 @@ jobs:
         uses: actions/upload-artifact@v3
         with:
           name: ios-app
-          path: build/ios/ViewSourceVibe.ipa
+          path: build/ios/PageSleuth.ipa
 
   android-build:
     name: Android Build

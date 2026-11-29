@@ -80,7 +80,7 @@ jobs:
         uses: actions/upload-artifact@v3
         with:
           name: ios-app
-          path: build/ios/ViewSourceVibe.ipa
+          path: build/ios/PageSleuth.ipa
       
       - name: Deploy to TestFlight
         if: github.ref == 'refs/heads/develop'

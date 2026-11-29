@@ -12,8 +12,8 @@ jobs:
       contents: read
     runs-on: macos-latest
     env:
-      APP_PATH: build/macos/Build/Products/Release/View Source Vibe.app
-      DMG_PATH: ViewSourceVibe.dmg
+      APP_PATH: build/macos/Build/Products/Release/PageSleuth.app
+      DMG_PATH: PageSleuth.dmg
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -111,7 +111,7 @@ jobs:
         run: |
           brew install create-dmg
           create-dmg \
-            --volname "View Source Vibe" \
+            --volname "PageSleuth" \
             --window-pos 200 120 \
             --window-size 600 300 \
             --icon-size 100 \
@@ -153,7 +153,7 @@ jobs:
       - name: Upload macOS DMG
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ViewSourceVibe-macOS
+          name: PageSleuth-macOS
           path: ${{ env.DMG_PATH }}
 
       - name: Clean up signing keychain
@@ -184,11 +184,11 @@ jobs:
         run: |
           $iss = @"
           [Setup]
-          AppName=View Source Vibe
+          AppName=PageSleuth
           AppVersion=${{ github.ref_name }}
-          DefaultDirName={autopf}\View Source Vibe
+          DefaultDirName={autopf}\PageSleuth
           OutputDir=installer
-          OutputBaseFilename=ViewSourceVibe-Setup
+          OutputBaseFilename=PageSleuth-Setup
           Compression=lzma
           SolidCompression=yes
           ArchitecturesInstallIn64BitMode=x64compatible
@@ -197,11 +197,11 @@ jobs:
           Source: "build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
           [Icons]
-          Name: "{autoprograms}\View Source Vibe"; Filename: "{app}\view_source_vibe.exe"
-          Name: "{autodesktop}\View Source Vibe"; Filename: "{app}\view_source_vibe.exe"
+          Name: "{autoprograms}\PageSleuth"; Filename: "{app}\view_source_vibe.exe"
+          Name: "{autodesktop}\PageSleuth"; Filename: "{app}\view_source_vibe.exe"
 
           [Run]
-          Filename: "{app}\view_source_vibe.exe"; Description: "Launch View Source Vibe"; Flags: nowait postinstall skipifsilent
+          Filename: "{app}\view_source_vibe.exe"; Description: "Launch PageSleuth"; Flags: nowait postinstall skipifsilent
           "@
           $iss | Out-File -FilePath setup.iss -Encoding UTF8
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" setup.iss
@@ -210,8 +210,8 @@ jobs:
       - name: Upload Windows installer
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ViewSourceVibe-Windows
-          path: installer/ViewSourceVibe-Setup.exe
+          name: PageSleuth-Windows
+          path: installer/PageSleuth-Setup.exe
 
 
   build-ios:
@@ -235,13 +235,13 @@ jobs:
         run: flutter build ios --release --no-codesign
 
       - name: Package iOS artifact
-        run: zip -r ViewSourceVibe-iOS.zip build/ios/iphoneos/Runner.app
+        run: zip -r PageSleuth-iOS.zip build/ios/iphoneos/Runner.app
 
       - name: Upload iOS artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ViewSourceVibe-iOS
-          path: ViewSourceVibe-iOS.zip
+          name: PageSleuth-iOS
+          path: PageSleuth-iOS.zip
 
   build-android:
     permissions:
@@ -284,13 +284,13 @@ jobs:
       - name: Upload Android APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ViewSourceVibe-Android-APK
+          name: PageSleuth-Android-APK
           path: build/app/outputs/apk/release/app-release.apk
 
       - name: Upload Android App Bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ViewSourceVibe-Android-AAB
+          name: PageSleuth-Android-AAB
           path: build/app/outputs/bundle/release/app-release.aab
 
   create-release:
@@ -306,8 +306,8 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: |
-            ViewSourceVibe-macOS/ViewSourceVibe.dmg
-            ViewSourceVibe-Windows/ViewSourceVibe-Setup.exe
-            # ViewSourceVibe-iOS/ViewSourceVibe-iOS.zip
-            # ViewSourceVibe-Android-APK/app-release.apk
-            # ViewSourceVibe-Android-AAB/app-release.aab
+            PageSleuth-macOS/PageSleuth.dmg
+            PageSleuth-Windows/PageSleuth-Setup.exe
+            # PageSleuth-iOS/PageSleuth-iOS.zip
+            # PageSleuth-Android-APK/app-release.apk
+            # PageSleuth-Android-AAB/app-release.aab

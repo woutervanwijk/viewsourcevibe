@@ -13,6 +13,6 @@ void main() {
   });
 
   test('the user agent carries the app version', () {
-    expect(kServerUserAgent, contains('ViewSourceVibe/$kAppVersion '));
+    expect(kServerUserAgent, contains('PageSleuth/$kAppVersion '));
   });
 }

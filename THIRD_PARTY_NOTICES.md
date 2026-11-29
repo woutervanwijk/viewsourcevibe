@@ -1,6 +1,6 @@
 # Third-party notices
 
-View Source Vibe ships data and depends on packages from other projects. The
+PageSleuth ships data and depends on packages from other projects. The
 licenses of all Dart/Flutter packages are listed in the app (About → Open
 source licenses). Data that is bundled in the source tree:
 

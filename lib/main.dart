@@ -612,7 +612,7 @@ class MyAppState extends State<MyApp> {
 
         return MaterialApp(
           navigatorKey: MyApp.navigatorKey,
-          title: 'View Source Vibe',
+          title: 'PageSleuth',
           theme: ThemeData(
             colorScheme: ColorScheme.fromSeed(
               seedColor: Colors.blue,
