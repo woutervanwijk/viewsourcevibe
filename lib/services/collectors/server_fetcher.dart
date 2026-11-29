@@ -11,7 +11,7 @@ import '../probe_service.dart';
 
 /// The User-Agent of every direct fetch: honest about being this app.
 const kServerUserAgent =
-    'PageSleuth/$kAppVersion (+https://github.com/woutervanwijk/viewsourcevibe)';
+    'PageSleuth/$kAppVersion (+https://github.com/woutervanwijk/pagesleuth)';
 
 /// Curl-like direct fetch of a URL, independent of any WebView.
 abstract class ServerFetcher {

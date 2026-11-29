@@ -39,7 +39,7 @@ https://play.google.com/store/apps/details?id=info.wouter.sourceviewer
 Or the App Store:
 https://apps.apple.com/us/app/view-source-vibe/id6759335719
 
-Or download a macOS or Windows build from [GitHub Releases](https://github.com/woutervanwijk/viewsourcevibe/releases).
+Or download a macOS or Windows build from [GitHub Releases](https://github.com/woutervanwijk/pagesleuth/releases).
 
 ===
 
@@ -122,8 +122,8 @@ The macOS notarization workflow requires these GitHub Actions secrets:
 
 ```bash
 # Clone the repository
-git clone https://github.com/woutervanwijk/viewsourcevibe.git
-cd viewsourcevibe
+git clone https://github.com/woutervanwijk/pagesleuth.git
+cd pagesleuth
 
 # Install dependencies
 flutter pub get
