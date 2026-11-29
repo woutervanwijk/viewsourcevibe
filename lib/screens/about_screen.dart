@@ -112,7 +112,7 @@ class AboutScreen extends StatelessWidget {
                             final messenger = ScaffoldMessenger.of(context);
                             try {
                               await UnifiedSharingService.shareText(
-                                  'Check out PageSleuth! 🚀 An easy-to-use web page explorer. See the source, tech stack, trackers and hosting of any page.\n\nGet it here: https://github.com/woutervanwijk/viewsourcevibe');
+                                  'Check out PageSleuth! 🚀 An easy-to-use web page explorer. See the source, tech stack, trackers and hosting of any page.\n\nGet it here: https://github.com/woutervanwijk/pagesleuth');
                             } catch (e) {
                               messenger.showSnackBar(
                                 SnackBar(content: Text('Error sharing: $e')),
@@ -129,7 +129,7 @@ class AboutScreen extends StatelessWidget {
                         onPressed: () async {
                           await InAppBrowser.openWithSystemBrowser(
                             url: WebUri(
-                                'https://github.com/woutervanwijk/viewsourcevibe'),
+                                'https://github.com/woutervanwijk/pagesleuth'),
                           );
                         },
                         icon: const Icon(Icons.open_in_new),
