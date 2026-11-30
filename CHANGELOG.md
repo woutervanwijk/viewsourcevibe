@@ -2,7 +2,7 @@
 
 All notable, user-facing changes to PageSleuth (formerly View Source Vibe) are documented here.
 
-## 2.1.0
+## Unreleased
 
 ### New
 - **Renamed to PageSleuth** (formerly View Source Vibe). Bundle IDs and the `viewsourcevibe://` URL scheme are unchanged, so existing installs update in place.
