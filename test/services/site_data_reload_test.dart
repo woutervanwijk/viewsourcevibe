@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:view_source_vibe/models/html_file.dart';
+import 'package:view_source_vibe/models/inspection/observed.dart';
+import 'package:view_source_vibe/models/inspection/server_snapshot.dart';
 import 'package:view_source_vibe/services/html_service.dart';
 import 'package:view_source_vibe/services/inspection_store.dart';
 import 'package:view_source_vibe/services/site_data_cleaner.dart';
@@ -53,6 +55,44 @@ void main() {
       expect(host, 'www.w3.org');
       expect(cleared, [Uri.parse('https://www.w3.org/standards/')]);
       expect(service.currentInputText, 'https://www.w3.org/standards/');
+    });
+
+    test('also clears hosts the page redirected through (consent gates)',
+        () async {
+      final cleared = <Uri>[];
+      final service = make(cleared);
+      addTearDown(service.dispose);
+      const page = 'https://www.rtl.nl/nieuws/video/1';
+      await service.loadFile(_file(page));
+      HttpHop hop(String url, int status) => HttpHop(
+            url: Uri.parse(url),
+            statusCode: status,
+            reasonPhrase: '',
+            headers: const {},
+            setCookies: const [],
+            remoteAddress:
+                const Unavailable(UnavailableReason.notReportedByPlatform),
+            certificate: const Unavailable(UnavailableReason.notApplicable),
+          );
+      final consent = Uri.parse('https://myprivacy.dpgmedia.nl/consent?x=1');
+      service.store.applyServer(
+        service.store.current.generation,
+        Present(ServerSnapshot(
+          requestedUrl: Uri.parse(page),
+          userAgent: 'UA',
+          hops: [hop(page, 302), hop(consent.toString(), 200)],
+          finalUrl: Present(consent, source: DataSource.server),
+          body: const Unavailable(UnavailableReason.notApplicable),
+          timingMs: const Unavailable(UnavailableReason.notApplicable),
+          certificate: const Unavailable(UnavailableReason.notApplicable),
+        ), source: DataSource.server),
+      );
+
+      final host = await service.reloadWithClearedSiteData();
+
+      expect(host, 'www.rtl.nl');
+      expect(cleared.map((u) => u.host).toSet(),
+          {'www.rtl.nl', 'myprivacy.dpgmedia.nl'});
     });
 
     test('a local file is only reloaded, nothing is cleared', () async {
