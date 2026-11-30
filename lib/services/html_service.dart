@@ -2582,15 +2582,45 @@ Technical details: $message''';
     final url = file.isUrl ? Uri.tryParse(file.path) : null;
     String? cleared;
     if (url != null && url.host.isNotEmpty) {
-      try {
-        await _clearSiteData(url);
-        cleared = url.host;
-      } catch (e) {
-        debugPrint('Clearing site data failed: $e');
+      for (final u in _urlsToClear(url)) {
+        try {
+          await _clearSiteData(u);
+          if (u == url) cleared = url.host;
+        } catch (e) {
+          debugPrint('Clearing site data for ${u.host} failed: $e');
+        }
       }
     }
     await reloadCurrentFile(switchToTab: _activeTabIndex);
     return cleared;
+  }
+
+  /// [url] plus one URL per other host the page went through on the way:
+  /// cookie/consent walls often redirect to a host of their own (rtl.nl ->
+  /// myprivacy.dpgmedia.nl) that remembers the choice, so clearing only the
+  /// page's host would leave the consent in place.
+  List<Uri> _urlsToClear(Uri url) {
+    final byHost = <String, Uri>{url.host.toLowerCase(): url};
+    void add(Uri? u) {
+      if (u == null || !u.hasScheme || u.host.isEmpty) return;
+      if (u.scheme != 'http' && u.scheme != 'https') return;
+      byHost.putIfAbsent(u.host.toLowerCase(), () => u);
+    }
+
+    final current = store.current;
+    if (current.target is UrlTarget) {
+      final server = current.server;
+      if (server is Present<ServerSnapshot>) {
+        for (final hop in server.value.hops) {
+          add(hop.url);
+        }
+        final fin = server.value.finalUrl;
+        if (fin is Present<Uri>) add(fin.value);
+      }
+      final browser = current.browser;
+      if (browser is Present<BrowserSnapshot>) add(browser.value.url);
+    }
+    return byHost.values.toList();
   }
 
   /// Pull-to-refresh: reloads what is open. A local file is re-read from
