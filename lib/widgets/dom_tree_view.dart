@@ -147,7 +147,9 @@ class _DomTreeViewState extends State<DomTreeView> {
               primary: true,
               physics: const AlwaysScrollableScrollPhysics(),
               padding: EdgeInsets.only(bottom: bottomInset),
-              cacheExtent: _revealScrolling ? _revealCacheExtent : null,
+              scrollCacheExtent: _revealScrolling
+                  ? ScrollCacheExtent.pixels(_revealCacheExtent)
+                  : null,
               treeController: controller,
               nodeBuilder:
                   (BuildContext context, TreeEntry<DomTreeNode> entry) {
