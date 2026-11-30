@@ -9,6 +9,12 @@ Cross-platform (iOS, Android, macOS, Windows, Linux) Flutter app to inspect web 
 - Flutter (SDK `>=3.3.0 <4.0.0`), state management via `provider`
 - `flutter_inappwebview` (browser, network interception), `re_editor`/`re_highlight` (code viewing), `html`/`xml` (DOM parsing), `flutter_fancy_tree_view2` (DOM UI), `shared_preferences` (settings), `app_links` (deep linking)
 
+## Versioning & Changelog
+- Every user-facing change adds a line to `CHANGELOG.md` under `## Unreleased` (sub-sections `### New` / `### Improved` / `### Fixed`); create that heading at the top if missing. Never add entries under a version that has a `v*` tag — it is published.
+- Don't bump the version in feature PRs. Only a release changes it.
+- Release steps: rename `## Unreleased` to `## X.Y.Z`; set `version: X.Y.Z+N` in `pubspec.yaml` (build number `N` must increase, e.g. `2.1.0+2100`) and `kAppVersion` in `lib/utils/app_version.dart` (a test checks they match); merge; tag `vX.Y.Z` on `main` and push the tag. Then add an empty `## Unreleased` again.
+- Semver: new features → minor, fixes only → patch.
+
 ## Build, Release & Signing
 - Desktop releases: `.github/workflows/build-desktop.yml`. A `v*` tag builds macOS + Windows artifacts and creates a GitHub Release.
 - macOS artifact = DMG from `flutter build macos --release`, then signed, notarized, stapled, uploaded. Do **not** add `--codesign` (unsupported in the pinned CI toolchain).
