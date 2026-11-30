@@ -95,7 +95,7 @@ class AboutScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Web page explorer · Version $kAppVersion',
+                    'Web Page Explorer · Version $kAppVersion',
                     textAlign: TextAlign.center,
                     style:
                         TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
@@ -147,7 +147,7 @@ class AboutScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            "Viewing the source of a webpage is sooooo early 2026!! Just use PageSleuth to easily see what's in the page, without looking at the source. Of course we included a source code viewer and a DOM Tree, but you probably don't need them for most quick glances, because of our easy to use exploring tools",
+                            "Viewing the source of a webpage is sooooo early 2026!! Just use PageSleuth to easily see how a webpage is built, without looking at the source. Easily view the trackers of the page. The technologies used to built it. How sovereign it is (hosted in the own region or not). Security. Media. Metadata, page size, cookies. You name it! Also included: source code viewer and DOM Tree.",
                             style: bodyStyle,
                           ),
                           SizedBox(height: 12),
