@@ -1,7 +1,10 @@
 # PageSleuth
-*Web page explorer*
+*/peɪdʒ.sluːθ/*
 
-Viewing the source of a webpage is sooooo early 2026!! Just use PageSleuth to easily see what's in the page, without looking at the source. Of course we included a source code viewer and a DOM Tree, but you probably don't need them for most quick glances, because of our easy to use exploring tools.
+*Versatile Web Page Explorer*
+
+Renamed from View Source Vibe, because viewing the source of a webpage is sooooo early 2026!! Just use PageSleuth to easily see how a webpage is built, without looking at the source. Easily view the trackers of the page. The technologies used to built it. How sovereign it is (hosted in the own region or not). Security. Media. Metadata, page size, cookies. You name it! Also included: source code viewer and DOM Tree.
+
 
 In a nice user interface you can easily view:
 - Page Metadata like title, description, colors, thumbnail, icon, Open Graph
