@@ -24,6 +24,7 @@ String buildConsentScript() {
   var RULES = [
 $rules  ];
   var CONTAINER_RE = /cookie|consent|gdpr|privacy|cmp/i;
+  var CONSENT_WORDS = ${jsonEncode(consentContainerWords)};
 
   function result(tool, method, present, answered, ok) {
     return {tool: tool, method: method, present: !!present, answered: !!answered, ok: !!ok};
@@ -53,20 +54,38 @@ $rules  ];
   }
   function isVisible(el) {
     var r = el.getBoundingClientRect();
-    if (!r || (r.width === 0 && r.height === 0)) return false;
+    if (!r || r.width === 0 || r.height === 0) return false;
     var s = window.getComputedStyle(el);
     return s.display !== 'none' && s.visibility !== 'hidden';
   }
   function isEnabled(el) {
     return !el.disabled && el.getAttribute('aria-disabled') !== 'true';
   }
+  function idAndClass(n) {
+    var id = typeof n.id === 'string' ? n.id : '';
+    var cls = typeof n.className === 'string' ? n.className : '';
+    return id + ' ' + cls;
+  }
+  function hasConsentWord(t) {
+    t = String(t || '').toLowerCase();
+    for (var i = 0; i < CONSENT_WORDS.length; i++) {
+      if (t.indexOf(CONSENT_WORDS[i]) >= 0) return true;
+    }
+    return false;
+  }
+  function isTop(n) { return !n || n === document.body || n === document.documentElement; }
+  // An ancestor named after consent first; otherwise a fixed or sticky one
+  // whose id, class or text is about consent (not a newsletter, age gate or
+  // sticky header).
   function containerOf(el) {
-    for (var n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+    var n;
+    for (n = el; !isTop(n); n = n.parentElement) {
+      if (CONTAINER_RE.test(idAndClass(n))) return n;
+    }
+    for (n = el; !isTop(n); n = n.parentElement) {
       var pos = window.getComputedStyle(n).position;
-      if (pos === 'fixed' || pos === 'sticky') return n;
-      var id = typeof n.id === 'string' ? n.id : '';
-      var cls = typeof n.className === 'string' ? n.className : '';
-      if (CONTAINER_RE.test(id) || CONTAINER_RE.test(cls)) return n;
+      if ((pos === 'fixed' || pos === 'sticky') &&
+          (hasConsentWord(idAndClass(n)) || hasConsentWord(n.innerText || n.textContent))) return n;
     }
     return null;
   }
@@ -106,7 +125,9 @@ $rules  ];
     }
     var b = findButton(op === 'accept' ? ACCEPT : REJECT);
     if (!b) return result(null, null, false, false, false);
-    window.__vsv_consent_last = {via: 'button', el: b.el, container: b.container};
+    // Confirmation needs the dialog to go from visible to gone.
+    window.__vsv_consent_last = {via: 'button', el: b.el, container: b.container,
+        wasVisible: !containerGone(b.container)};
     b.el.click();
     return result(null, 'button', false, false, true);
   }
@@ -117,7 +138,8 @@ $rules  ];
       var r = ruleByTool(last.tool);
       if (r) return result(r.tool, 'api', true, safe(r.isAnswered), true);
     } else if (last && last.via === 'button') {
-      return result(null, 'button', false, containerGone(last.container), true);
+      return result(null, 'button', false,
+          last.wasVisible && containerGone(last.container), true);
     }
     var rule = findRule();
     if (rule) return result(rule.tool, 'api', true, safe(rule.isAnswered), true);

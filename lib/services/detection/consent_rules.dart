@@ -18,6 +18,25 @@ class ConsentApi {
   });
 }
 
+/// Words (lower-case) that make a fixed or sticky element a consent dialog
+/// when they appear in its id, class or text; elements whose id or class
+/// names a consent tool are tried first.
+const consentContainerWords = <String>[
+  'cookie',
+  'cookies',
+  'consent',
+  'privacy',
+  'tracking',
+  'gdpr',
+  'rgpd',
+  'données',
+  'datenschutz',
+  'toestemming',
+  'cookiebeleid',
+  'privacidad',
+  'riservatezza',
+];
+
 /// Button labels that mean "accept everything" (lower-case, normalised).
 const consentAcceptPhrases = <String>[
   'accept all',

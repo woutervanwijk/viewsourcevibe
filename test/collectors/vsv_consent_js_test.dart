@@ -19,6 +19,24 @@ void main() {
     expect(js, contains(jsonEncode(consentRejectPhrases)));
   });
 
+  test('a fixed or sticky container must be about consent', () {
+    final js = buildConsentScript();
+    expect(js, contains(jsonEncode(consentContainerWords)));
+    expect(consentContainerWords, containsAll(['cookie', 'consent', 'gdpr']));
+    expect(js, contains('hasConsentWord('));
+  });
+
+  test('a button container confirms only on a visible to gone change', () {
+    final js = buildConsentScript();
+    expect(js, contains('wasVisible: !containerGone(b.container)'));
+    expect(js, contains('last.wasVisible && containerGone(last.container)'));
+  });
+
+  test('an element with no width or no height is not visible', () {
+    expect(buildConsentScript(),
+        contains('if (!r || r.width === 0 || r.height === 0) return false;'));
+  });
+
   test('consentCall wraps the op', () {
     expect(consentCall('reject'),
         'window.__vsv_consent && window.__vsv_consent("reject")');
