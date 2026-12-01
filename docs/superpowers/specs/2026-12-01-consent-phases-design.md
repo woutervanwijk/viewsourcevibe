@@ -134,8 +134,7 @@ load ─ settle ─▶ [before] ─ reject ─ wait ─▶ [after reject] ─ ac
   tarteaucitron have reload-on-consent options): if it reloads the same
   URL within the wait window, the visit follows it and everything from
   the reloaded page counts as the phase of the action that caused it.
-  Markers are therefore kept in Dart (wall-clock time plus the page's
-  `performance.timeOrigin`), not only in the page. Navigation to a
+  The run's state is therefore kept in Dart, not in the page. Navigation to a
   different URL ends the run: phases gathered so far are kept, and the run
   is reported as *partial (site navigated away)*. In batch, a followed
   same-URL reload must not trip `stillOn()`. (Design call: it costs no
@@ -144,12 +143,13 @@ load ─ settle ─▶ [before] ─ reject ─ wait ─▶ [after reject] ─ ac
 
 ### Phase labelling
 
-- **Requests**: by `ResourceEntry.startTime` against the markers. A request
-  starting before the first marker is *before*; between reject and accept,
-  *after reject*; after accept, *after accept*.
+- **Requests**: at each phase boundary the run reads the page's resource
+  URLs; a phase's requests are the URLs first seen during it. When a
+  same-URL reload replaced the document, all its URLs count for the
+  current phase. (Planning call: URL diffs survive reloads, where
+  `performance.now()` markers do not.)
 - **Cookies**: cookies are snapshots, so read them (CookieManager, as now)
-  just before each action and at the end; a cookie's phase is the first
-  snapshot it appears in.
+  just before each action and at the end of each phase.
 - **Detections**: a detection gets the **set of phases in which it was
   active** (sent a request, or had a cookie present in that phase's
   snapshot), plus its first phase. Detections with only page-source
@@ -160,9 +160,10 @@ load ─ settle ─▶ [before] ─ reject ─ wait ─▶ [after reject] ─ ac
   tracking cookie that survives the reject. (Decided from the goal: "does
   the site respect a refusal". The Privacy tab still groups each tracker
   under its first phase, with a "kept running after you refused" tag.)
-- Stored in `BrowserSnapshot` as `Observed<ConsentRun>` (markers, outcome,
-  method, tool, alreadyAnswered); `Unavailable` when the setting is
-  *Leave alone*. Phase per request/cookie is derived, not stored.
+- Stored on `PageInspection` as `Observed<ConsentRun>` (steps, per-phase
+  request URLs and cookie names, outcome, tool, alreadyAnswered), not on
+  `BrowserSnapshot`, which is re-collected during a load. Under *Leave
+  alone* it holds the read-only probe. Trackers per phase are derived.
 
 ### What the user sees
 
