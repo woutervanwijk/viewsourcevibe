@@ -19,6 +19,7 @@ All notable, user-facing changes to PageSleuth (formerly View Source Vibe) are d
 
 ### Fixed
 - Redirect loop on cookie walls (e.g. nu.nl, ad.nl).
+- Source view in dark mode: plain text and tag brackets were drawn near-black and hard to read.
 
 ## 2.0.0
 
