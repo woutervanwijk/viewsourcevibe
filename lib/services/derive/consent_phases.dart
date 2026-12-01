@@ -55,6 +55,50 @@ class ConsentPhasesView {
       }.toList()
         ..sort());
 
+  /// Trackers seen before the visitor chose.
+  List<PhasedTracker> get beforeTrackers => inPhase(ConsentPhase.before);
+
+  /// Trackers first seen after accepting.
+  List<PhasedTracker> get afterAcceptTrackers =>
+      inPhase(ConsentPhase.afterAccept);
+
+  /// Trackers still active after a confirmed refusal (any first phase).
+  List<PhasedTracker> get despiteRejectTrackers {
+    final names = despiteReject.toSet();
+    return [
+      for (final t in trackers)
+        if (names.contains(t.name)) t
+    ];
+  }
+
+  /// The consent tool, or "Unknown tool".
+  String get toolLabel => run.tool ?? 'Unknown tool';
+
+  /// What was done, e.g. "Rejected, then accepted".
+  String get actionLabel {
+    if (!hasSteps) return run.mode.label;
+    final parts = [
+      for (final s in run.steps)
+        s.action == ConsentAction.reject ? 'rejected' : 'accepted'
+    ];
+    final text = parts.join(', then ');
+    return text[0].toUpperCase() + text.substring(1);
+  }
+
+  /// One line per step: "Rejected via the tool's API: confirmed".
+  List<String> get stepLines => [
+        for (final s in run.steps)
+          '${s.action == ConsentAction.reject ? 'Rejected' : 'Accepted'} '
+              '${s.method == ConsentMethod.api ? "via the tool's API" : 'by clicking its button'}'
+              ': ${s.confirmed ? 'confirmed' : 'not confirmed'}'
+      ];
+
+  /// Shown when the "before" column is not a first visit.
+  String? get alreadyAnsweredWarning => run.alreadyAnswered
+      ? "Consent was already given earlier in this browser; the 'before' "
+          'column is not a first visit.'
+      : null;
+
   /// Trackers still active after a refusal the page confirmed.
   List<String> get despiteReject =>
       run.rejectConfirmed ? namesActiveIn(ConsentPhase.afterReject) : const [];

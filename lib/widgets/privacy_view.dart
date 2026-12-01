@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:view_source_vibe/services/derive/consent_phases.dart';
 import 'package:view_source_vibe/services/derive/detections_view.dart';
 import 'package:view_source_vibe/services/html_service.dart';
 import 'package:view_source_vibe/widgets/detection_status.dart';
@@ -38,6 +39,12 @@ class PrivacyView extends StatelessWidget {
     builds++;
     final view =
         context.select<HtmlService, DetectionsView>((s) => s.detectionsView);
+    final consent = context
+        .select<HtmlService, ConsentPhasesView?>((s) => s.consentPhasesView);
+    final card = consent != null && consent.showsCard
+        ? _ConsentCard(view: consent)
+        : null;
+    final phased = consent != null && consent.hasSteps ? consent : null;
 
     final hits = view.detections.where((d) => d.category.isTracking).toList();
     final others = seesVisit(view.detections);
@@ -50,6 +57,7 @@ class PrivacyView extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (card != null) ...[card, const SizedBox(height: 16)],
               DetectionEmptyState(
                 view: view,
                 icon: Icons.verified_user_outlined,
@@ -78,6 +86,7 @@ class PrivacyView extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (card != null) ...[card, const SizedBox(height: 16)],
             Text(
               hits.isEmpty
                   ? 'No known trackers here'
@@ -96,27 +105,29 @@ class PrivacyView extends StatelessWidget {
                   _chip(e.key.label, e.value.length, style(e.key)),
               ],
             ),
-            for (final e in byCategory.entries) ...[
-              const SizedBox(height: 24),
-              Text(
-                '${e.key.label} (${e.value.length})',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: style(e.key).$2,
-                    ),
-              ),
-              if (e.key == DetectionCategory.social) ...[
-                const SizedBox(height: 4),
-                const Text(
-                  'Embedded posts, videos and share buttons track too: '
-                  'loading them sends the platform your IP address, the page '
-                  'you are on and its cookies, even if you never click them.',
-                  style: TextStyle(color: Colors.grey, fontSize: 13),
+            if (phased != null) ..._phaseGroups(context, phased),
+            if (phased == null)
+              for (final e in byCategory.entries) ...[
+                const SizedBox(height: 24),
+                Text(
+                  '${e.key.label} (${e.value.length})',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: style(e.key).$2,
+                      ),
                 ),
+                if (e.key == DetectionCategory.social) ...[
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Embedded posts, videos and share buttons track too: '
+                    'loading them sends the platform your IP address, the page '
+                    'you are on and its cookies, even if you never click them.',
+                    style: TextStyle(color: Colors.grey, fontSize: 13),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                ...e.value.map((hit) => _TrackerTile(hit: hit)),
               ],
-              const SizedBox(height: 8),
-              ...e.value.map((hit) => _TrackerTile(hit: hit)),
-            ],
             if (others.isNotEmpty) ...[
               const SizedBox(height: 32),
               Text(
@@ -146,6 +157,37 @@ class PrivacyView extends StatelessWidget {
     );
   }
 
+  List<Widget> _phaseGroups(BuildContext context, ConsentPhasesView view) {
+    Iterable<Widget> group(String title, List<PhasedTracker> trackers,
+        {Color? color}) {
+      if (trackers.isEmpty) return const [];
+      return [
+        const SizedBox(height: 24),
+        Text(
+          '$title (${trackers.length})',
+          style: Theme.of(context)
+              .textTheme
+              .titleMedium
+              ?.copyWith(fontWeight: FontWeight.bold, color: color),
+        ),
+        const SizedBox(height: 8),
+        for (final t in trackers)
+          _TrackerTile(
+              hit: t.detection,
+              tag: t.continuedAfterReject
+                  ? 'kept running after you refused'
+                  : null),
+      ];
+    }
+
+    return [
+      ...group('Before you chose', view.beforeTrackers),
+      ...group('Loaded although you refused', view.despiteRejectTrackers,
+          color: Colors.red),
+      ...group('After you accepted', view.afterAcceptTrackers),
+    ];
+  }
+
   Widget _chip(String label, int count, (IconData, Color) style) {
     final (icon, color) = style;
     return Container(
@@ -169,9 +211,60 @@ class PrivacyView extends StatelessWidget {
   }
 }
 
+/// What the cookie-banner step did, from [ConsentPhasesView].
+class _ConsentCard extends StatelessWidget {
+  final ConsentPhasesView view;
+  const _ConsentCard({required this.view});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final warning = view.alreadyAnsweredWarning;
+    final note = view.run.note;
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Cookie banner',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text(view.toolLabel,
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text(view.actionLabel),
+            for (final line in view.stepLines)
+              Text(line, style: const TextStyle(color: Colors.grey)),
+            if (note != null) ...[
+              const SizedBox(height: 4),
+              Text(note, style: const TextStyle(color: Colors.grey)),
+            ],
+            if (warning != null) ...[
+              const SizedBox(height: 8),
+              Text(warning, style: TextStyle(color: scheme.error)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _TrackerTile extends StatelessWidget {
   final Detection hit;
-  const _TrackerTile({required this.hit});
+
+  /// Extra line under the details, e.g. "kept running after you refused".
+  final String? tag;
+  const _TrackerTile({required this.hit, this.tag});
 
   @override
   Widget build(BuildContext context) {
@@ -214,6 +307,12 @@ class _TrackerTile extends StatelessWidget {
           children: [
             if (details.isNotEmpty)
               Text(details, style: TextStyle(color: color, fontSize: 12)),
+            if (tag != null)
+              Text(tag!,
+                  style: const TextStyle(
+                      color: Colors.red,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold)),
             const SizedBox(height: 4),
             EvidenceList(evidence: hit.evidence, max: 3, compact: true),
           ],

@@ -11,6 +11,8 @@ import 'package:view_source_vibe/services/inspection_store.dart';
 import 'package:view_source_vibe/services/inspection_export_service.dart';
 import 'package:view_source_vibe/models/inspection/observed.dart';
 import 'package:view_source_vibe/models/inspection/page_layout.dart';
+import 'package:view_source_vibe/models/inspection/consent_run.dart';
+import 'package:view_source_vibe/models/settings.dart';
 import 'fixtures/inspection/builders.dart' as fx;
 
 void main() {
@@ -276,6 +278,67 @@ void main() {
       expect(v['headings'], [
         {'level': 1, 'text': 'Hello'}
       ]);
+    });
+
+    group('analysis/consent.json', () {
+      ConsentRun run() => ConsentRun(
+            mode: ConsentMode.compare,
+            tool: 'Tarteaucitron',
+            alreadyAnswered: true,
+            steps: [
+              ConsentStep(
+                  action: ConsentAction.reject,
+                  method: ConsentMethod.api,
+                  confirmed: true,
+                  at: DateTime.utc(2026)),
+            ],
+            outcome: ConsentOutcome.handled,
+            phases: const {
+              ConsentPhase.before: ConsentPhaseData(requests: [
+                'https://www.google-analytics.com/g/collect?v=2&tid=G-1'
+              ], cookies: []),
+              ConsentPhase.afterReject: ConsentPhaseData(requests: [
+                'https://www.google-analytics.com/g/collect?v=2&tid=G-1'
+              ], cookies: []),
+            },
+          );
+
+      Archive export({ConsentRun? consent}) {
+        final store = InspectionStore();
+        final gen = store.beginUrl(Uri.parse('https://example.com/'));
+        if (consent != null) {
+          store.applyConsent(gen, Present(consent, source: DataSource.browser));
+        }
+        final htmlService = HtmlService(store: store);
+        addTearDown(htmlService.dispose);
+        return ZipDecoder().decodeBytes(
+            InspectionExportService().buildPackageBytes(htmlService));
+      }
+
+      test('holds the run, the phases and despiteReject', () {
+        final archive = export(consent: run());
+        final json = jsonDecode(utf8.decode(
+                archive.findFile('analysis/consent.json')!.readBytes()!))
+            as Map<String, dynamic>;
+        expect(json['run']['tool'], 'Tarteaucitron');
+        expect(json['despiteReject'], ['Google Analytics']);
+        expect(json['phases']['before'], ['Google Analytics']);
+        expect(json['phases']['afterReject'], ['Google Analytics']);
+        expect(json['phases']['afterAccept'], isEmpty);
+        final report =
+            utf8.decode(archive.findFile('report.html')!.readBytes()!);
+        expect(report, contains('Cookie banner'));
+        expect(report, contains('Loaded although you refused'));
+        expect(report, contains('Consent was already given earlier'));
+      });
+
+      test('is omitted without a run', () {
+        final archive = export();
+        expect(archive.findFile('analysis/consent.json'), isNull);
+        final report =
+            utf8.decode(archive.findFile('report.html')!.readBytes()!);
+        expect(report, isNot(contains('Cookie banner')));
+      });
     });
 
     group('source/diff.patch', () {

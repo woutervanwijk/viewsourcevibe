@@ -11,6 +11,7 @@ All notable, user-facing changes to PageSleuth (formerly View Source Vibe) are d
 - **Privacy** tab: suspicious techniques — fingerprinting calls (measured in the fresh load only), identifiers shared with other parties, CNAME cloaking and third-party scripts without SRI.
 - **Key findings** summary at the top of the exported report.
 - **Batch mode**: paste a list of sites to inspect them one by one and get one zip with an HTML, CSV and JSON summary.
+- **Cookie banners**: PageSleuth can accept, reject, or reject then accept cookie banners after a page loads, and shows which trackers load before you choose, despite a refusal, and after accepting — also per site in batch mode.
 
 ### Improved
 - **Privacy** tab: the Social & Widgets section explains that embedded posts, videos and share buttons track you too, even when you never click them.

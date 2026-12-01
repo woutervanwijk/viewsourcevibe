@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:universal_io/io.dart';
 import 'package:view_source_vibe/services/batch_input_store.dart';
+import 'package:view_source_vibe/models/settings.dart';
 import 'package:view_source_vibe/services/batch_runner.dart';
 import 'package:view_source_vibe/services/derive/inspection_summary.dart';
 import 'package:view_source_vibe/services/unified_sharing_service.dart';
@@ -22,6 +23,7 @@ class _BatchScreenState extends State<BatchScreen> {
   final _controller = TextEditingController();
   bool _clearSiteData = true;
   bool _freshLoad = false;
+  ConsentMode _consentMode = ConsentMode.compare;
 
   @override
   void initState() {
@@ -44,7 +46,9 @@ class _BatchScreenState extends State<BatchScreen> {
         .read<BatchRunner>()
         .run(urls,
             options: BatchOptions(
-                clearSiteData: _clearSiteData, freshLoad: _freshLoad))
+                clearSiteData: _clearSiteData,
+                freshLoad: _freshLoad,
+                consentMode: _consentMode))
         .ignore();
     Navigator.of(context).pop();
   }
@@ -87,6 +91,18 @@ class _BatchScreenState extends State<BatchScreen> {
             title: const Text('Also measure a fresh load (slower)'),
             value: _freshLoad,
             onChanged: (v) => setState(() => _freshLoad = v),
+          ),
+          ListTile(
+            title: const Text('Cookie banners'),
+            trailing: DropdownButton<ConsentMode>(
+              value: _consentMode,
+              items: [
+                for (final m in ConsentMode.values)
+                  DropdownMenuItem(value: m, child: Text(m.label)),
+              ],
+              onChanged: (m) =>
+                  setState(() => _consentMode = m ?? _consentMode),
+            ),
           ),
           const SizedBox(height: 8),
           Align(
