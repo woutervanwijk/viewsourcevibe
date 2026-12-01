@@ -64,6 +64,42 @@ void main() {
     expect(find.text('kept running after you refused'), findsWidgets);
   });
 
+  testWidgets('an unconfirmed reject: no red tag, its own group',
+      (tester) async {
+    await show(
+        tester,
+        ConsentRun(
+          mode: ConsentMode.rejectAll,
+          steps: [_step(ConsentAction.reject, confirmed: false)],
+          outcome: ConsentOutcome.handled,
+          phases: {
+            ConsentPhase.before: _data([_ga]),
+            ConsentPhase.afterReject: _data([_ga, _fb]),
+          },
+        ));
+    expect(find.text('kept running after you refused'), findsNothing);
+    expect(find.textContaining('Loaded although you refused'), findsNothing);
+    expect(find.textContaining('After your refusal (not confirmed)'),
+        findsOneWidget);
+  });
+
+  testWidgets('trackers the phases did not record are still listed',
+      (tester) async {
+    await show(
+        tester,
+        ConsentRun(
+          mode: ConsentMode.rejectAll,
+          steps: [_step(ConsentAction.reject)],
+          outcome: ConsentOutcome.handled,
+          phases: {
+            ConsentPhase.before: _data([_ga]),
+            ConsentPhase.afterReject: _data(const []),
+          },
+        ));
+    expect(find.textContaining('Other trackers on this page'), findsOneWidget);
+    expect(find.text('Meta Pixel'), findsOneWidget);
+  });
+
   testWidgets('no red group when nothing survived the refusal', (tester) async {
     await show(tester, compare(keepsRunning: false));
     expect(find.textContaining('Before you chose'), findsOneWidget);

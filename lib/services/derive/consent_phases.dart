@@ -21,9 +21,30 @@ class PhasedTracker {
   String get name => detection.name;
 
   /// Active after the reject although it was already there before the choice.
+  /// Says nothing about whether the reject was confirmed; see
+  /// [ConsentPhasesView.tagOf].
   bool get continuedAfterReject =>
       activeIn.contains(ConsentPhase.afterReject) &&
       firstPhase == ConsentPhase.before;
+}
+
+/// A titled list of trackers in the Privacy tab and the HTML report.
+class ConsentGroup {
+  /// before | despiteReject | afterRejectUnconfirmed | afterAccept | other.
+  final String id;
+  final String title;
+
+  /// Shown in red: trackers active although a confirmed refusal.
+  final bool alarm;
+  final List<({Detection detection, String? tag})> entries;
+
+  const ConsentGroup(
+      {required this.id,
+      required this.title,
+      this.alarm = false,
+      required this.entries});
+
+  List<String> get names => [for (final e in entries) e.detection.name];
 }
 
 /// Which trackers were active before the choice, after a refusal and after
@@ -102,6 +123,44 @@ class ConsentPhasesView {
   /// Trackers still active after a refusal the page confirmed.
   List<String> get despiteReject =>
       run.rejectConfirmed ? namesActiveIn(ConsentPhase.afterReject) : const [];
+
+  /// Trackers first seen after a refusal the page did not confirm.
+  List<PhasedTracker> get unconfirmedAfterRejectTrackers =>
+      run.rejectConfirmed ? const [] : inPhase(ConsentPhase.afterReject);
+
+  /// "kept running after you refused", only after a confirmed refusal.
+  String? tagOf(PhasedTracker t) =>
+      run.rejectConfirmed && t.continuedAfterReject
+          ? 'kept running after you refused'
+          : null;
+
+  /// The tracker groups, empty when nothing was done (the page then lists
+  /// trackers by category). [pageDetections] are the whole page's findings:
+  /// tracking ones the phases did not record (page source only, iframe
+  /// sub-resources, evicted timeline entries) go in a last group.
+  List<ConsentGroup> groups(Iterable<Detection> pageDetections) {
+    if (!hasSteps) return const [];
+    ConsentGroup phased(String id, String title, List<PhasedTracker> ts,
+            {bool alarm = false}) =>
+        ConsentGroup(id: id, title: title, alarm: alarm, entries: [
+          for (final t in ts) (detection: t.detection, tag: tagOf(t))
+        ]);
+    final phasedNames = {for (final t in trackers) t.name};
+    return [
+      phased('before', 'Before you chose', beforeTrackers),
+      phased(
+          'despiteReject', 'Loaded although you refused', despiteRejectTrackers,
+          alarm: true),
+      phased('afterRejectUnconfirmed', 'After your refusal (not confirmed)',
+          unconfirmedAfterRejectTrackers),
+      phased('afterAccept', 'After you accepted', afterAcceptTrackers),
+      ConsentGroup(id: 'other', title: 'Other trackers on this page', entries: [
+        for (final d in pageDetections)
+          if (d.category.isTracking && !phasedNames.contains(d.name))
+            (detection: d, tag: null)
+      ]),
+    ]..removeWhere((g) => g.entries.isEmpty);
+  }
 }
 
 /// Null when the inspection has no consent run.

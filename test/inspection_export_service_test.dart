@@ -14,6 +14,8 @@ import 'package:view_source_vibe/models/inspection/page_layout.dart';
 import 'package:view_source_vibe/models/inspection/consent_run.dart';
 import 'package:view_source_vibe/models/settings.dart';
 import 'fixtures/inspection/builders.dart' as fx;
+import 'fixtures/inspection/pump.dart' show seedStore;
+import 'fixtures/inspection/trackers.dart' show trackerPage;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -303,9 +305,13 @@ void main() {
             },
           );
 
-      Archive export({ConsentRun? consent}) {
-        final store = InspectionStore();
-        final gen = store.beginUrl(Uri.parse('https://example.com/'));
+      Archive export({ConsentRun? consent, bool trackers = false}) {
+        final store = trackers
+            ? seedStore(InspectionStore(), trackerPage())
+            : InspectionStore();
+        final gen = trackers
+            ? store.current.generation
+            : store.beginUrl(Uri.parse('https://example.com/'));
         if (consent != null) {
           store.applyConsent(gen, Present(consent, source: DataSource.browser));
         }
@@ -322,14 +328,30 @@ void main() {
             as Map<String, dynamic>;
         expect(json['run']['tool'], 'Tarteaucitron');
         expect(json['despiteReject'], ['Google Analytics']);
-        expect(json['phases']['before'], ['Google Analytics']);
-        expect(json['phases']['afterReject'], ['Google Analytics']);
-        expect(json['phases']['afterAccept'], isEmpty);
+        expect(json.containsKey('phases'), isFalse);
+        expect(json['activeIn']['before'], ['Google Analytics']);
+        expect(json['activeIn']['afterReject'], ['Google Analytics']);
+        expect(json['activeIn']['afterAccept'], isEmpty);
+        expect(json['firstSeenIn']['before'], ['Google Analytics']);
+        expect(json['firstSeenIn']['afterReject'], isEmpty);
+        expect(json['firstSeenIn']['afterAccept'], isEmpty);
+        expect(json['groups']['despiteReject'], ['Google Analytics']);
         final report =
             utf8.decode(archive.findFile('report.html')!.readBytes()!);
         expect(report, contains('Cookie banner'));
         expect(report, contains('Loaded although you refused'));
         expect(report, contains('Consent was already given earlier'));
+      });
+
+      test('lists trackers the phases did not record', () {
+        final archive = export(consent: run(), trackers: true);
+        final json = jsonDecode(utf8.decode(
+                archive.findFile('analysis/consent.json')!.readBytes()!))
+            as Map<String, dynamic>;
+        expect(json['groups']['other'], contains('Meta Pixel'));
+        final report =
+            utf8.decode(archive.findFile('report.html')!.readBytes()!);
+        expect(report, contains('Other trackers on this page'));
       });
 
       test('is omitted without a run', () {

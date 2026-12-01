@@ -3,6 +3,7 @@ import 'package:view_source_vibe/models/inspection/consent_run.dart';
 import 'package:view_source_vibe/models/inspection/observed.dart';
 import 'package:view_source_vibe/models/inspection/page_inspection.dart';
 import 'package:view_source_vibe/services/derive/consent_phases.dart';
+import 'package:view_source_vibe/services/detection/engine.dart';
 import 'package:view_source_vibe/models/settings.dart';
 
 import 'fixtures.dart';
@@ -22,6 +23,22 @@ ConsentPhaseData _data(
     ConsentPhaseData(requests: requests, cookies: cookies);
 
 const _ga = 'https://www.google-analytics.com/g/collect?v=2&tid=G-1';
+const _fb = 'https://connect.facebook.net/en_US/sdk.js';
+const _gtm = 'https://www.googletagmanager.com/gtm.js?id=GTM-ABCD12';
+
+ConsentPhasesView _reject({required bool confirmed}) =>
+    deriveConsentPhases(_withRun(ConsentRun(
+      mode: ConsentMode.rejectAll,
+      steps: [_step(ConsentAction.reject, confirmed: confirmed)],
+      outcome: ConsentOutcome.handled,
+      phases: {
+        ConsentPhase.before: _data(requests: [_ga]),
+        ConsentPhase.afterReject: _data(requests: [_ga, _fb]),
+      },
+    )))!;
+
+Map<String, ConsentGroup> _byId(List<ConsentGroup> groups) =>
+    {for (final g in groups) g.id: g};
 
 void main() {
   test('returns null without a consent run', () {
@@ -124,5 +141,53 @@ void main() {
     final plain = deriveConsentPhases(_withRun(const ConsentRun(
         mode: ConsentMode.leaveAlone, outcome: ConsentOutcome.notNeeded)))!;
     expect(plain.showsCard, isFalse);
+  });
+
+  group('groups', () {
+    test('the kept-running tag needs a confirmed reject', () {
+      final unconfirmed = _byId(_reject(confirmed: false).groups(const []));
+      expect(unconfirmed['before']!.entries.single.tag, isNull);
+      final confirmed = _byId(_reject(confirmed: true).groups(const []));
+      expect(confirmed['before']!.entries.single.tag,
+          'kept running after you refused');
+    });
+
+    test('trackers first seen after an unconfirmed reject get their own group',
+        () {
+      final groups = _byId(_reject(confirmed: false).groups(const []));
+      expect(groups.keys, isNot(contains('despiteReject')));
+      final g = groups['afterRejectUnconfirmed']!;
+      expect(g.title, 'After your refusal (not confirmed)');
+      expect(g.names, ['Facebook']);
+      expect(g.alarm, isFalse);
+    });
+
+    test('a confirmed reject shows the red group and no unconfirmed one', () {
+      final groups = _byId(_reject(confirmed: true).groups(const []));
+      expect(groups.keys, isNot(contains('afterRejectUnconfirmed')));
+      expect(groups['despiteReject']!.title, 'Loaded although you refused');
+      expect(groups['despiteReject']!.alarm, isTrue);
+      expect(groups['despiteReject']!.names, ['Google Analytics', 'Facebook']);
+    });
+
+    test('trackers the phases did not record are listed last', () {
+      final page =
+          detect(pageUrl: 'https://example.com/', requests: [_ga, _fb, _gtm]);
+      final groups = _reject(confirmed: true).groups(page);
+      expect(groups.last.id, 'other');
+      expect(groups.last.title, 'Other trackers on this page');
+      expect(groups.last.names, ['Google Tag Manager']);
+    });
+
+    test('no groups without a consent action', () {
+      final view = deriveConsentPhases(_withRun(ConsentRun(
+        mode: ConsentMode.leaveAlone,
+        outcome: ConsentOutcome.notNeeded,
+        phases: {
+          ConsentPhase.before: _data(requests: [_ga])
+        },
+      )))!;
+      expect(view.groups(detect(requests: [_ga])), isEmpty);
+    });
   });
 }

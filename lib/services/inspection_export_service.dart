@@ -206,6 +206,8 @@ class InspectionExportService {
 
     final summary = htmlService.summary;
     final consentView = htmlService.consentPhasesView;
+    final consentGroups =
+        consentView?.groups(detections.detections) ?? const <ConsentGroup>[];
 
     addJson('manifest.json', manifest);
     addString(
@@ -229,6 +231,7 @@ class InspectionExportService {
         hasBrowserSource: dom != null,
         hasDiff: diff != null,
         consent: consentView,
+        consentGroups: consentGroups,
       ),
     );
 
@@ -266,12 +269,17 @@ class InspectionExportService {
     if (consentView != null) {
       addJson('analysis/consent.json', {
         'run': consentView.run.toJson(),
-        'phases': {
-          'before': consentView.namesActiveIn(ConsentPhase.before),
-          'afterReject': consentView.namesActiveIn(ConsentPhase.afterReject),
-          'afterAccept': consentView.namesActiveIn(ConsentPhase.afterAccept),
+        'activeIn': {
+          for (final p in ConsentPhase.values)
+            p.name: consentView.namesActiveIn(p),
+        },
+        'firstSeenIn': {
+          for (final p in ConsentPhase.values)
+            p.name: [for (final t in consentView.inPhase(p)) t.name],
         },
         'despiteReject': consentView.despiteReject,
+        // As the Privacy tab and the HTML report group them.
+        'groups': {for (final g in consentGroups) g.id: g.names},
       });
     }
 
@@ -409,6 +417,7 @@ class InspectionExportService {
     required bool hasBrowserSource,
     required bool hasDiff,
     ConsentPhasesView? consent,
+    List<ConsentGroup> consentGroups = const [],
   }) {
     final source = manifest['source'] as Map<String, Object?>;
     String observedText(Object? o) {
@@ -654,7 +663,7 @@ class InspectionExportService {
   <h2>Redirect Chain</h2>
   ${_table(redirectRows, ['Status', 'From', 'To'])}
 
-  ${_consentSection(consent)}
+  ${_consentSection(consent, consentGroups)}
 
   <h2>Timeline</h2>
   ${timelineState == null ? '' : '<div class="card muted">${_escape(timelineState)}</div>'}
@@ -666,7 +675,8 @@ class InspectionExportService {
         .replaceFirst('CSS_PLACEHOLDER', reportCss);
   }
 
-  static String _consentSection(ConsentPhasesView? view) {
+  static String _consentSection(
+      ConsentPhasesView? view, List<ConsentGroup> groups) {
     if (view == null || !view.showsCard) return '';
     String list(String title, List<String> names) => names.isEmpty
         ? ''
@@ -674,11 +684,7 @@ class InspectionExportService {
     final warning = view.alreadyAnsweredWarning;
     return '''<h2>Cookie banner</h2>
   <div class="card">${_escape(view.toolLabel)}: ${_escape(view.actionLabel)}${view.stepLines.map((l) => '<br>${_escape(l)}').join()}${view.run.note == null ? '' : '<br>${_escape(view.run.note)}'}${warning == null ? '' : '<br><strong>${_escape(warning)}</strong>'}</div>
-  ${view.hasSteps ? list('Before you chose', [
-                  for (final t in view.beforeTrackers) t.name
-                ]) + list('Loaded although you refused', view.despiteReject) + list('After you accepted', [
-                  for (final t in view.afterAcceptTrackers) t.name
-                ]) : ''}''';
+  ${groups.map((g) => list(g.title, g.names)).join()}''';
   }
 
   static List<List<String>> _metadataSummary(Map<String, dynamic> metadata) {

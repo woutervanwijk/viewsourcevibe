@@ -44,9 +44,8 @@ class PrivacyView extends StatelessWidget {
     final card = consent != null && consent.showsCard
         ? _ConsentCard(view: consent)
         : null;
-    final phased = consent != null && consent.hasSteps ? consent : null;
-
     final hits = view.detections.where((d) => d.category.isTracking).toList();
+    final groups = consent?.groups(view.detections) ?? const [];
     final others = seesVisit(view.detections);
 
     if (hits.isEmpty && others.isEmpty) {
@@ -105,8 +104,8 @@ class PrivacyView extends StatelessWidget {
                   _chip(e.key.label, e.value.length, style(e.key)),
               ],
             ),
-            if (phased != null) ..._phaseGroups(context, phased),
-            if (phased == null)
+            if (groups.isNotEmpty) ..._phaseGroups(context, groups),
+            if (groups.isEmpty)
               for (final e in byCategory.entries) ...[
                 const SizedBox(height: 24),
                 Text(
@@ -157,34 +156,18 @@ class PrivacyView extends StatelessWidget {
     );
   }
 
-  List<Widget> _phaseGroups(BuildContext context, ConsentPhasesView view) {
-    Iterable<Widget> group(String title, List<PhasedTracker> trackers,
-        {Color? color}) {
-      if (trackers.isEmpty) return const [];
-      return [
+  List<Widget> _phaseGroups(BuildContext context, List<ConsentGroup> groups) {
+    return [
+      for (final g in groups) ...[
         const SizedBox(height: 24),
         Text(
-          '$title (${trackers.length})',
-          style: Theme.of(context)
-              .textTheme
-              .titleMedium
-              ?.copyWith(fontWeight: FontWeight.bold, color: color),
+          '${g.title} (${g.entries.length})',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.bold, color: g.alarm ? Colors.red : null),
         ),
         const SizedBox(height: 8),
-        for (final t in trackers)
-          _TrackerTile(
-              hit: t.detection,
-              tag: t.continuedAfterReject
-                  ? 'kept running after you refused'
-                  : null),
-      ];
-    }
-
-    return [
-      ...group('Before you chose', view.beforeTrackers),
-      ...group('Loaded although you refused', view.despiteRejectTrackers,
-          color: Colors.red),
-      ...group('After you accepted', view.afterAcceptTrackers),
+        for (final e in g.entries) _TrackerTile(hit: e.detection, tag: e.tag),
+      ],
     ];
   }
 
