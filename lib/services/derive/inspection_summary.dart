@@ -77,36 +77,15 @@ class SummaryInputs {
 }
 
 const List<String> summaryFactKeys = [
-  'url',
-  'finalUrl',
-  'status',
-  'blocked',
-  'requests',
-  'thirdPartyHosts',
-  'transferBytes',
-  'transferIsLowerBound',
-  'trackers',
-  'trackerNames',
-  'consentTool',
-  'consentAction',
-  'consentMethod',
-  'consentConfirmed',
-  'consentOutcome',
-  'trackersBeforeConsent',
-  'trackersBeforeConsentNames',
-  'trackersAfterReject',
-  'trackersAfterRejectNames',
-  'trackersAfterAccept',
+  'url', 'finalUrl', 'status', 'blocked', 'requests', 'thirdPartyHosts',
+  'transferBytes', 'transferIsLowerBound', 'trackers', 'trackerNames',
+  'consentTool', 'consentAction', 'consentMethod', 'consentConfirmed',
+  'consentOutcome', 'trackersBeforeConsent', 'trackersBeforeConsentNames',
+  'trackersAfterReject', 'trackersAfterRejectNames', 'trackersAfterAccept',
   'trackersAfterAcceptNames',
-  'cookies',
-  'advertisingCookies',
-  'analyticsCookies',
-  'securityHeadersPct',
-  'cspScore',
-  'certValidUntil',
-  'sovereigntyScore',
-  'sovereigntyGrade',
-  'sovereigntyCoverage',
+  'cookies', 'advertisingCookies', 'analyticsCookies',
+  'securityHeadersPct', 'cspScore', 'certValidUntil',
+  'sovereigntyScore', 'sovereigntyGrade', 'sovereigntyCoverage',
 ];
 
 class InspectionSummary {
@@ -197,7 +176,7 @@ InspectionSummary deriveSummary(SummaryInputs i) {
     ..._noHttps(finalUrl ?? browser?.url),
     ..._certExpired(cert),
     ..._certHost(cert),
-    ..._preConsent(blocked, consent, trackers),
+    ..._preConsent(blocked, consent, trackers, view),
     ..._trackers(blocked, trackers),
     ..._consentFindings(view, beforeNames),
     ..._adCookies(blocked, cookies),
@@ -230,8 +209,7 @@ InspectionSummary deriveSummary(SummaryInputs i) {
     'transferIsLowerBound':
         weight?.transfer == null ? null : weight!.transferLowerBound,
     'trackers': trackers?.length,
-    'trackerNames':
-        trackers == null ? null : [for (final d in trackers) d.name],
+    'trackerNames': trackers == null ? null : [for (final d in trackers) d.name],
     'consentTool': blocked ? null : (consent?.name ?? run?.tool),
     'consentAction': switch (run?.mode) {
       null => null,
@@ -279,7 +257,8 @@ List<Finding> _notLoaded(PageInspection p) =>
 List<Finding> _blockPage(BlockPage? b) => b == null
     ? const []
     : [
-        Finding('block-page', FindingSeverity.high, 'Not the site: ${b.detail}',
+        Finding('block-page', FindingSeverity.high,
+            'Not the site: ${b.detail}',
             tab: AppTab.browser.tag)
       ];
 
@@ -300,14 +279,14 @@ List<Finding> _noHttps(Uri? url) => url != null && url.scheme == 'http'
       ]
     : const [];
 
-List<Finding> _certExpired(CertificateModel? c) =>
-    c != null && c.validityExpired
-        ? [
-            Finding('cert-expired', FindingSeverity.high,
-                'Certificate expired (${c.validUntil})',
-                tab: AppTab.security.tag)
-          ]
-        : const [];
+List<Finding> _certExpired(CertificateModel? c) => c != null &&
+        c.validityExpired
+    ? [
+        Finding('cert-expired', FindingSeverity.high,
+            'Certificate expired (${c.validUntil})',
+            tab: AppTab.security.tag)
+      ]
+    : const [];
 
 List<Finding> _certHost(CertificateModel? c) => c != null && !c.hostMatches
     ? [
@@ -319,9 +298,11 @@ List<Finding> _certHost(CertificateModel? c) => c != null && !c.hostMatches
 
 bool _active(Detection d) => d.requests > 0 || d.cookies.isNotEmpty;
 
-List<Finding> _preConsent(
-    bool blocked, Detection? consent, List<Detection>? trackers) {
+/// A consent run replaces this whole-page view with per-phase findings.
+List<Finding> _preConsent(bool blocked, Detection? consent,
+    List<Detection>? trackers, ConsentPhasesView? view) {
   if (blocked || consent == null || trackers == null) return const [];
+  if (view != null && view.showsCard) return const [];
   final n = trackers.where(_active).length;
   if (n == 0) return const [];
   return [
@@ -397,8 +378,7 @@ List<Finding> _securityHeaders(SecurityAudit? a) {
       .map((c) => c.label)
       .join(', ');
   return [
-    Finding(
-        'security-headers',
+    Finding('security-headers',
         pct < kHeadersPoor ? FindingSeverity.medium : FindingSeverity.low,
         'Security headers: $pct% (missing: $missing)',
         tab: AppTab.security.tag)
@@ -414,8 +394,7 @@ List<Finding> _pageWeight(PageWeight? w) {
       ? ', ${(share * 100).round()}% in third-party iframes'
       : '';
   return [
-    Finding(
-        'page-weight',
+    Finding('page-weight',
         t > kWeightHeavy ? FindingSeverity.medium : FindingSeverity.low,
         'Page weight ${formatDownloadSize(t, prefix: w.transferPrefix)}$frameText',
         tab: AppTab.size.tag)
@@ -428,8 +407,7 @@ List<Finding> _sovereignty(SovereigntyReport? r) {
     return const [];
   }
   return [
-    Finding(
-        'sovereignty',
+    Finding('sovereignty',
         grade == 'Poor' ? FindingSeverity.medium : FindingSeverity.low,
         'Sovereignty: ${r.score} ($grade), coverage ${(r.coverage * 100).round()}%',
         tab: AppTab.sovereignty.tag)

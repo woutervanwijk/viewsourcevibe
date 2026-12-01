@@ -221,6 +221,14 @@ void main() {
       return deriveSummary(inputsFor(p, consent: deriveConsentPhases(p)));
     }
 
+    InspectionSummary summaryWithDetections(
+        ConsentRun run, List<Detection> detections) {
+      final p = inspection(browser: browserSnap(dom: '<html></html>'))
+          .copyWith(consent: Present(run, source: DataSource.browser));
+      return deriveSummary(
+          inputsFor(p, detections: detections, consent: deriveConsentPhases(p)));
+    }
+
     Finding? find(InspectionSummary s, String id) =>
         s.findings.where((f) => f.id == id).firstOrNull;
 
@@ -403,6 +411,52 @@ void main() {
         expect(s.facts.containsKey(k), isTrue, reason: k);
         expect(s.facts[k], isNull, reason: k);
       }
+    });
+
+    test('a run with a banner replaces the whole-page pre-consent finding', () {
+      final s = summaryWithDetections(
+        ConsentRun(
+          mode: ConsentMode.compare,
+          tool: 'Didomi',
+          steps: [
+            step(ConsentAction.reject),
+            step(ConsentAction.accept),
+          ],
+          outcome: ConsentOutcome.handled,
+          phases: {
+            ConsentPhase.before: data(const []),
+            ConsentPhase.afterAccept: data([ga]),
+          },
+        ),
+        [det('Google Analytics', requests: 1), det('Cookiebot', requests: 1)],
+      );
+      expect(find(s, 'pre-consent'), isNull);
+      expect(find(s, 'trackers-before-consent'), isNull);
+    });
+
+    test('consent already given: no pre-consent, but its own finding', () {
+      final s = summaryWithDetections(
+        ConsentRun(
+          mode: ConsentMode.leaveAlone,
+          tool: 'Cookiebot',
+          alreadyAnswered: true,
+          outcome: ConsentOutcome.notNeeded,
+          phases: {
+            ConsentPhase.before: data([ga])
+          },
+        ),
+        [det('Google Analytics', requests: 1), det('Cookiebot', requests: 1)],
+      );
+      expect(find(s, 'pre-consent'), isNull);
+      expect(find(s, 'consent-already-given'), isNotNull);
+    });
+
+    test('without a consent run pre-consent still fires', () {
+      final s = deriveSummary(inputsFor(trackerPage(), detections: [
+        det('Google Ads', requests: 2),
+        det('Cookiebot', requests: 1),
+      ]));
+      expect(find(s, 'pre-consent'), isNotNull);
     });
   });
 }
