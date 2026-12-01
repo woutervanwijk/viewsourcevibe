@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:view_source_vibe/models/settings.dart';
 
 void main() {
@@ -27,6 +28,34 @@ void main() {
       expect(s.disableBrowserCache, isFalse);
       expect(s.cleanCookies, isFalse);
       expect(s.scrollThroughPage, isTrue);
+    });
+  });
+
+  group('AppSettings consentMode', () {
+    test('consentMode defaults to leaveAlone', () {
+      expect(AppSettings().consentMode, ConsentMode.leaveAlone);
+    });
+
+    test('consentMode persists', () async {
+      SharedPreferences.setMockInitialValues({});
+      final s = AppSettings();
+      await s.initialize();
+      s.consentMode = ConsentMode.compare;
+      await Future<void>.delayed(Duration.zero);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('consentMode'), 'compare');
+      final reloaded = AppSettings();
+      await reloaded.initialize();
+      expect(reloaded.consentMode, ConsentMode.compare);
+      reloaded.resetToDefaults();
+      expect(reloaded.consentMode, ConsentMode.leaveAlone);
+    });
+
+    test('unknown stored consentMode falls back to leaveAlone', () async {
+      SharedPreferences.setMockInitialValues({'consentMode': 'bogus'});
+      final s = AppSettings();
+      await s.initialize();
+      expect(s.consentMode, ConsentMode.leaveAlone);
     });
   });
 }
