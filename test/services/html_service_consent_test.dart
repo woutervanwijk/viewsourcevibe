@@ -7,6 +7,7 @@ import 'package:view_source_vibe/models/inspection/observed.dart';
 import 'package:view_source_vibe/models/inspection/page_inspection.dart';
 import 'package:view_source_vibe/models/settings.dart';
 import 'package:view_source_vibe/services/batch_runner.dart';
+import 'package:view_source_vibe/services/collectors/consent_page.dart';
 import 'package:view_source_vibe/services/consent_runner.dart';
 import 'package:view_source_vibe/services/derive/network_quiet.dart';
 import 'package:view_source_vibe/services/html_service.dart';
@@ -65,8 +66,12 @@ void main() {
   late Future<Object?> Function(String url) collect;
   late List<String> collectCalls;
   late HtmlService service;
+  Completer<void>? clearGate;
 
-  HtmlService make({ConsentMode setting = ConsentMode.leaveAlone}) {
+  HtmlService make(
+      {ConsentMode setting = ConsentMode.leaveAlone,
+      NetworkQuietPolicy poll = NetworkQuietPolicy.off,
+      Duration watchdog = const Duration(seconds: 90)}) {
     final s = HtmlService(
       store: store,
       serverFetcher: fetcher,
@@ -80,9 +85,12 @@ void main() {
       clearSiteData: (url) async {
         if (cleared.isEmpty) loadsAtFirstClear = loader.calls.length;
         cleared.add(url);
+        final gate = clearGate;
+        if (gate != null) await gate.future;
       },
       browserPlatform: BrowserPlatform.macos,
-      browserPoll: NetworkQuietPolicy.off,
+      browserPoll: poll,
+      consentWatchdog: watchdog,
       lateCollectDelay: const Duration(milliseconds: 10),
       spaSettleDelay: Duration.zero,
       consentPage: page,
@@ -102,6 +110,7 @@ void main() {
     loadsAtFirstClear = -1;
     collectCalls = [];
     collect = (url) async => payload(url: url);
+    clearGate = null;
     service = make();
   });
   tearDown(() => service.dispose());
@@ -297,6 +306,111 @@ void main() {
       await loadAndSettle('https://a.test/');
       expect(store.current.consent, isA<Unavailable<ConsentRun>>());
       expect(service.consentRunning, isFalse);
+    });
+  });
+
+  group('fix round 1', () {
+    test('a load that never settles stops being Pending (watchdog)', () async {
+      service.dispose();
+      service = make(watchdog: const Duration(milliseconds: 30));
+      await service.loadUrl('https://a.test/',
+          consentMode: ConsentMode.acceptAll);
+      expect(store.current.consent, isA<Pending<ConsentRun>>());
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(store.current.consent, isA<Unavailable<ConsentRun>>());
+      // A browser that settles after all still runs the step.
+      fetcher.pending.last.complete(okSnapshot('https://a.test/', '<p>'));
+      await service.syncWebViewState('https://a.test/');
+      await pumpEventQueue();
+      expect(run()!.mode, ConsentMode.acceptAll);
+    });
+
+    test('a URL rewrite before the load settled carries the step', () async {
+      service.dispose();
+      service = make(
+          poll: const NetworkQuietPolicy(
+              interval: Duration(milliseconds: 20),
+              quiet: Duration(hours: 1),
+              max: Duration(milliseconds: 20)));
+      await service.loadUrl('https://a.test/',
+          consentMode: ConsentMode.acceptAll);
+      fetcher.pending.last.complete(okSnapshot('https://a.test/', '<p>'));
+      await service.syncWebViewState('https://a.test/');
+      expect(store.current.browserSettled, isFalse);
+
+      await service.handleBrowserUrlChange('https://a.test/nl/');
+      expect((store.current.target as UrlTarget).url.path, '/nl/');
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      await pumpEventQueue();
+      expect(page.ops.first, 'probe');
+      expect(run()!.mode, ConsentMode.acceptAll);
+    });
+
+    test('an SPA route after the load settled gets no step', () async {
+      await loadAndSettle('https://a.test/');
+      page.ops.clear();
+      await service.handleBrowserUrlChange('https://a.test/route');
+      await pumpEventQueue();
+      expect((store.current.target as UrlTarget).url.path, '/route');
+      expect(store.current.consent, isA<Unavailable<ConsentRun>>());
+      expect(page.ops, isEmpty);
+    });
+
+    test('reload with cleared site data clears only once', () async {
+      service.dispose();
+      service = make(setting: ConsentMode.compare);
+      await loadAndSettle('https://a.test/');
+      cleared.clear();
+      await service.reloadWithClearedSiteData();
+      expect(cleared, [Uri.parse('https://a.test/')]);
+    });
+
+    test('the old page settling during the clear starts no step', () async {
+      await service.loadUrl('https://a.test/',
+          consentMode: ConsentMode.acceptAll);
+      fetcher.pending.last.complete(okSnapshot('https://a.test/', '<p>'));
+      await pumpEventQueue();
+      final gate = clearGate = Completer<void>();
+      final second = service.loadUrl('https://b.test/',
+          consentMode: ConsentMode.acceptAll);
+      await pumpEventQueue();
+      // Still clearing for b.test; the browser finishes a.test meanwhile.
+      await service.syncWebViewState('https://a.test/');
+      await pumpEventQueue();
+      expect(store.current.browserSettled, isTrue);
+      expect(page.ops, isEmpty);
+      gate.complete();
+      await second;
+    });
+
+    test('dispose during a run: no store write, consentRunning cleared',
+        () async {
+      final gate = page.gate = Completer<void>();
+      await loadAndSettle('https://a.test/', mode: ConsentMode.acceptAll);
+      expect(service.consentRunning, isTrue);
+      final old = service;
+      old.dispose();
+      gate.complete();
+      await pumpEventQueue();
+      expect(store.current.consent, isA<Pending<ConsentRun>>());
+      expect(old.consentRunning, isFalse);
+      service = make();
+    });
+
+    test('waitResourcesQuiet returns within the cap on a stuck poll', () async {
+      final clock = Stopwatch()..start();
+      await waitResourcesQuiet(
+          () => Completer<int>().future, const Duration(milliseconds: 100),
+          interval: const Duration(milliseconds: 20));
+      expect(clock.elapsed, lessThan(const Duration(milliseconds: 400)));
+    });
+
+    test('waitResourcesQuiet stops once the count is quiet', () async {
+      final clock = Stopwatch()..start();
+      await waitResourcesQuiet(() async => 3, const Duration(seconds: 5),
+          interval: const Duration(milliseconds: 10),
+          quiet: const Duration(milliseconds: 40));
+      expect(clock.elapsed, lessThan(const Duration(seconds: 1)));
     });
   });
 }

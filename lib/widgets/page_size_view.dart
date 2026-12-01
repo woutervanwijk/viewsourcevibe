@@ -569,7 +569,8 @@ class _PageSizeViewState extends State<PageSizeView>
       child: InkWell(
         onTap: resource.url.startsWith('http')
             ? () => htmlService.loadFromUrl(resource.url,
-                switchToTab: HtmlService.viewerTab)
+                switchToTab: HtmlService.viewerTab,
+                consentMode: ConsentMode.leaveAlone)
             : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

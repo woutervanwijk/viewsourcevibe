@@ -134,6 +134,11 @@ class HtmlService extends ChangeNotifier {
   final ConsentPage? _consentPageOverride;
   final Duration _consentPhaseWait;
 
+  /// How long a user-started load may take to settle before its consent
+  /// step stops being Pending ([_consentWatchdogTimer]).
+  final Duration _consentWatchdog;
+  Timer? _consentWatchdogTimer;
+
   /// The user-started load whose consent step runs once its browser
   /// settled (see [_maybeRunConsent]); null when none waits.
   ({int gen, Uri url, ConsentMode mode})? _consentLoad;
@@ -1939,8 +1944,10 @@ class HtmlService extends ChangeNotifier {
     CloakingFinder? cloakingFinder,
     ConsentPage? consentPage,
     Duration consentPhaseWait = const Duration(seconds: 5),
+    Duration consentWatchdog = const Duration(seconds: 90),
   })  : _consentPageOverride = consentPage,
         _consentPhaseWait = consentPhaseWait,
+        _consentWatchdog = consentWatchdog,
         _cnameLookup = cnameLookup ?? dohCnameLookup,
         _cloakingFinder = cloakingFinder ?? findCloakedTrackers,
         _sovereigntyDebounce = sovereigntyDebounce,
@@ -2084,6 +2091,10 @@ class HtmlService extends ChangeNotifier {
         throw Exception('Invalid URL format');
       }
     }
+
+    // The previous load's step must not start on the old page while this
+    // one clears site data below.
+    _setConsentLoad(null);
 
     _pushPreviousPageToNavigationStack(url);
 
@@ -2610,12 +2621,19 @@ Technical details: $message''';
       (e is FileLoadException ? e.message : '$e')
           .replaceFirst('Exception: ', '');
 
-  Future<void> reloadCurrentFile({int? switchToTab}) async {
+  Future<void> reloadCurrentFile(
+      {int? switchToTab,
+      ConsentMode? consentMode,
+      bool clearSiteDataForConsent = true}) async {
     final file = _currentFile;
     if (file == null) return;
 
     if (file.isUrl) {
-      return loadUrl(file.path, forceReload: true, switchToTab: switchToTab);
+      return loadUrl(file.path,
+          forceReload: true,
+          switchToTab: switchToTab,
+          consentMode: consentMode,
+          clearSiteDataForConsent: clearSiteDataForConsent);
     }
     // Local file reload: always from disk, never as https://<name> (B32).
     if (file.path.isEmpty) {
@@ -2645,7 +2663,9 @@ Technical details: $message''';
     if (url != null && url.host.isNotEmpty) {
       if (await _clearSiteDataOf(url)) cleared = url.host;
     }
-    await reloadCurrentFile(switchToTab: _activeTabIndex);
+    // Just cleared: the load must not clear again for the consent step.
+    await reloadCurrentFile(
+        switchToTab: _activeTabIndex, clearSiteDataForConsent: false);
     return cleared;
   }
 
@@ -2790,6 +2810,7 @@ Technical details: $message''';
     _lookupClient = null;
     _cancelBrowserRefreshes();
     _sovereigntyTimer?.cancel();
+    _consentWatchdogTimer?.cancel();
     webViewLoadingProgressNotifier.dispose();
     store.removeListener(notifyListeners);
     if (_ownsStore) store.dispose();
@@ -5031,8 +5052,10 @@ Technical details: $message''';
     _originalFile = null;
     _currentInputText = url;
     _isLoading = true;
-    // In-page navigation: never a consent step of its own.
-    final gen = _startInspection(uri, adoptBody: true, followsLoad: false);
+    // An in-page route is never a consent step of its own; a URL rewrite
+    // before the user's load settled (replaceState '/' -> '/nl/') carries
+    // that load's step.
+    final gen = _startInspection(uri, adoptBody: true);
     notifyListeners();
     // Let the SPA render the new route before its DOM is read.
     await Future<void>.delayed(_spaSettleDelay);
@@ -5189,7 +5212,24 @@ Technical details: $message''';
 
   void _markBrowserSettled(int gen) {
     store.markBrowserSettled(gen);
+    if (_consentLoad?.gen == gen) _consentWatchdogTimer?.cancel();
     _maybeRunConsent(gen);
+  }
+
+  /// Registers (or with null drops) the user-started load waiting for its
+  /// consent step, with a watchdog: a load that never settles ends the step
+  /// as Unavailable (a late settle still runs it).
+  void _setConsentLoad(({int gen, Uri url, ConsentMode mode})? load) {
+    _consentWatchdogTimer?.cancel();
+    _consentWatchdogTimer = null;
+    _consentLoad = load;
+    if (load == null || _disposed) return;
+    _consentWatchdogTimer = Timer(
+        _consentWatchdog,
+        () => _endConsentLoad(
+            load.gen,
+            const Unavailable(UnavailableReason.notApplicable,
+                'the page did not finish loading')));
   }
 
   static const _consentNotUserLoad = Unavailable<ConsentRun>(
@@ -5200,9 +5240,8 @@ Technical details: $message''';
   /// back, in-page) gets no step, unless it reloads the URL a run is busy
   /// with: then it waits for that run's result.
   void _beginConsent(int gen, Uri url, ConsentMode? mode) {
-    if (mode != null) {
-      _consentLoad = (gen: gen, url: url, mode: mode);
-    } else if (!_joinsConsentRun(url)) {
+    _setConsentLoad(mode == null ? null : (gen: gen, url: url, mode: mode));
+    if (mode == null && !_joinsConsentRun(url)) {
       store.applyConsent(gen, _consentNotUserLoad);
     }
   }
@@ -5216,7 +5255,11 @@ Technical details: $message''';
   /// in the browser): its step ends as [why] instead of staying Pending. A
   /// browser that settles after all still runs it.
   void _endConsentLoad(int gen, Observed<ConsentRun> why) {
-    if (_disposed || _consentLoad?.gen != gen) return;
+    if (_disposed ||
+        _consentLoad?.gen != gen ||
+        gen != store.current.generation) {
+      return;
+    }
     if (store.current.consent is! Pending<ConsentRun>) return;
     store.applyConsent(gen, why);
   }
@@ -5233,7 +5276,7 @@ Technical details: $message''';
         !store.current.browserSettled) {
       return;
     }
-    _consentLoad = null;
+    _setConsentLoad(null);
     _runConsent(load).ignore();
   }
 
@@ -5272,10 +5315,15 @@ Technical details: $message''';
           sameUrl(target.url, load.url) &&
           current.consent is Pending<ConsentRun>) {
         store.applyConsent(current.generation, result);
-        if (_consentLoad?.gen == current.generation) _consentLoad = null;
+        if (_consentLoad?.gen == current.generation) _setConsentLoad(null);
       }
       // What the page loaded and set after the choice.
       onBrowserResourcesChanged();
+    } catch (e) {
+      // The runner never throws; should that change, the step still ends.
+      if (!_disposed) {
+        store.applyConsent(load.gen, Failed('the consent step failed: $e'));
+      }
     } finally {
       _consentRunning = false;
       _consentRunUrl = null;

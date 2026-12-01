@@ -254,7 +254,8 @@ class _BrowserViewState extends State<BrowserView> {
       gestureRecognizers: widget.gestureRecognizers,
       onWebContentProcessDidTerminate: (controller) {
         final htmlService = Provider.of<HtmlService>(context, listen: false);
-        htmlService.reloadCurrentFile();
+        // Recovering a crashed view is not a new inspection.
+        htmlService.reloadCurrentFile(consentMode: ConsentMode.leaveAlone);
         setState(() {});
       },
       initialSettings: InAppWebViewSettings(
@@ -342,7 +343,8 @@ class _BrowserViewState extends State<BrowserView> {
 
           if (_currentRssUrl != null && urlString == _currentRssUrl) {
             if (htmlService.currentFile?.path != urlString) {
-              htmlService.loadFromUrl(urlString);
+              htmlService.loadFromUrl(urlString,
+                  consentMode: ConsentMode.leaveAlone);
             }
             return;
           }

@@ -16,6 +16,7 @@ import 'package:view_source_vibe/services/html_service.dart';
 import 'package:view_source_vibe/utils/format_utils.dart';
 import 'package:view_source_vibe/services/derive/score_band.dart';
 import 'package:view_source_vibe/widgets/score_band_color.dart';
+import 'package:view_source_vibe/models/settings.dart';
 
 // ---------------------------------------------------------------------------
 // Shared pieces of the migrated probe tabs
@@ -349,7 +350,8 @@ class ProbeGeneralView extends StatelessWidget {
                 ),
                 Expanded(
                   child: InkWell(
-                    onTap: () => htmlService.loadFromUrl(s.redirectTo!),
+                    onTap: () => htmlService.loadFromUrl(s.redirectTo!,
+                        consentMode: ConsentMode.leaveAlone),
                     child: Text(
                       s.redirectTo!,
                       style: TextStyle(
@@ -449,7 +451,8 @@ class ProbeGeneralView extends StatelessWidget {
                 style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
               ),
               trailing: const Icon(Icons.arrow_forward_ios, size: 12),
-              onTap: () => htmlService.loadFromUrl(url),
+              onTap: () => htmlService.loadFromUrl(url,
+                  consentMode: ConsentMode.leaveAlone),
             )),
       ],
       if (r.sampleDisallow.isNotEmpty) ...[
@@ -674,7 +677,8 @@ class ProbeGeneralView extends StatelessWidget {
                           style: TextStyle(color: Colors.grey, fontSize: 11))
                     else
                       InkWell(
-                        onTap: () => htmlService.loadFromUrl(step.to!),
+                        onTap: () => htmlService.loadFromUrl(step.to!,
+                            consentMode: ConsentMode.leaveAlone),
                         child: Text(
                           step.to!,
                           maxLines: 2,

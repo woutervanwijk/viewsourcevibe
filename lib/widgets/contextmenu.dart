@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:re_editor/re_editor.dart';
 import 'package:provider/provider.dart';
 import 'package:view_source_vibe/services/html_service.dart';
+import 'package:view_source_vibe/models/settings.dart';
 
 class ContextMenuItemWidget extends PopupMenuItem<void>
     implements PreferredSizeWidget {
@@ -207,7 +208,8 @@ class ContextMenuControllerImpl implements SelectionToolbarController {
                     }
                   }
                 }
-                htmlService.loadFromUrl(targetUrl);
+                htmlService.loadFromUrl(targetUrl,
+                    consentMode: ConsentMode.leaveAlone);
               },
             ),
           ContextMenuItemWidget(

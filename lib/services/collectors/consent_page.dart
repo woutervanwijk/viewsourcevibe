@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -86,26 +87,36 @@ class WebViewConsentPage implements ConsentPage {
     ];
   }
 
-  /// Polls the resource list until it stops growing (the live network-quiet
-  /// rule with short steps), at most [cap].
   @override
-  Future<void> waitQuiet(Duration cap) async {
-    final policy = NetworkQuietPolicy(
-        interval: const Duration(milliseconds: 500),
-        quiet: const Duration(milliseconds: 1500),
-        max: cap);
-    if (!policy.enabled) return;
-    final clock = Stopwatch()..start();
-    var lastChange = Duration.zero;
-    var count = -1;
-    while (!policy.done(
-        elapsed: clock.elapsed, sinceLastChange: clock.elapsed - lastChange)) {
-      await Future<void>.delayed(policy.interval);
-      final n = (await resourceUrls()).length;
-      if (n != count) {
-        count = n;
-        lastChange = clock.elapsed;
-      }
+  Future<void> waitQuiet(Duration cap) =>
+      waitResourcesQuiet(() async => (await resourceUrls()).length, cap);
+}
+
+/// Polls [count] (the page's resource count) until it stops growing — the
+/// live network-quiet rule with short steps — and returns within [cap]: a
+/// poll that is still running when the cap is reached is not waited for.
+Future<void> waitResourcesQuiet(Future<int> Function() count, Duration cap,
+    {Duration interval = const Duration(milliseconds: 500),
+    Duration quiet = const Duration(milliseconds: 1500)}) async {
+  final policy = NetworkQuietPolicy(interval: interval, quiet: quiet, max: cap);
+  if (!policy.enabled) return;
+  final clock = Stopwatch()..start();
+  var lastChange = Duration.zero;
+  var last = -1;
+  Duration left() => cap - clock.elapsed;
+  while (!policy.done(
+      elapsed: clock.elapsed, sinceLastChange: clock.elapsed - lastChange)) {
+    await Future<void>.delayed(interval < left() ? interval : left());
+    if (left() <= Duration.zero) return;
+    final int n;
+    try {
+      n = await count().timeout(left());
+    } on TimeoutException {
+      return;
+    }
+    if (n != last) {
+      last = n;
+      lastChange = clock.elapsed;
     }
   }
 }
