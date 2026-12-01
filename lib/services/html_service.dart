@@ -916,6 +916,7 @@ class HtmlService extends ChangeNotifier {
         sovereignty: sovereigntyState,
         blockPage: blockPage,
         divergences: divergences,
+        consent: consentPhasesView,
       ));
 
   Observed<GeneralModel>? _general;

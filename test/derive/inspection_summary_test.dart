@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:view_source_vibe/models/inspection/consent_run.dart';
 import 'package:view_source_vibe/models/inspection/observed.dart';
 import 'package:view_source_vibe/models/inspection/page_inspection.dart';
+import 'package:view_source_vibe/models/settings.dart';
 import 'package:view_source_vibe/services/derive/block_page.dart';
+import 'package:view_source_vibe/services/derive/consent_phases.dart';
 import 'package:view_source_vibe/services/derive/cookies_view.dart';
 import 'package:view_source_vibe/services/derive/detections_view.dart';
 import 'package:view_source_vibe/services/derive/divergences.dart';
@@ -24,6 +27,7 @@ SummaryInputs inputsFor(
   Observed<SecurityModel>? security,
   Observed<SovereigntyReport>? sovereignty,
   List<Divergence> divergences = const [],
+  ConsentPhasesView? consent,
 }) {
   final complete = p.target is! NoTarget;
   return SummaryInputs(
@@ -35,13 +39,14 @@ SummaryInputs inputsFor(
       detections: detections,
       scanning: false,
       failure: null,
-      sources: CheckedSources(complete ? const ['server HTML'] : const [],
-          const [], false),
+      sources: CheckedSources(
+          complete ? const ['server HTML'] : const [], const [], false),
     ),
     sovereignty: sovereignty ??
         const Unavailable(UnavailableReason.notApplicable, 'none'),
     blockPage: blockPage,
     divergences: divergences,
+    consent: consent,
   );
 }
 
@@ -50,8 +55,8 @@ Detection det(String name, {int requests = 0}) =>
 
 Observed<SecurityModel> securityWith(List<SecurityCheck> checks) => Present(
     SecurityModel(
-      audit: Present(SecurityAudit(checks, const []),
-          source: DataSource.server),
+      audit:
+          Present(SecurityAudit(checks, const []), source: DataSource.server),
       csp: const Unavailable(UnavailableReason.notApplicable),
       certificate: const Unavailable(UnavailableReason.notApplicable),
       tlsWarning: null,
@@ -173,8 +178,8 @@ void main() {
   });
 
   test('titles never say unknown and toJson is plain data', () {
-    final s = deriveSummary(inputsFor(trackerPage(),
-        detections: [det('Google Ads', requests: 1)]));
+    final s = deriveSummary(
+        inputsFor(trackerPage(), detections: [det('Google Ads', requests: 1)]));
     for (final f in s.findings) {
       expect(f.title.toLowerCase(), isNot(contains('unknown')));
     }
@@ -196,5 +201,208 @@ void main() {
     expect(s.findings.first.id, 'no-https');
     expect(s.facts['finalUrl'], 'http://old.example.org/');
     expect(s.facts['status'], 200);
+  });
+
+  group('consent', () {
+    const ga = 'https://www.google-analytics.com/g/collect?v=2&tid=G-1';
+    const fb = 'https://connect.facebook.net/en_US/sdk.js';
+
+    ConsentStep step(ConsentAction a,
+            {bool confirmed = true, ConsentMethod m = ConsentMethod.button}) =>
+        ConsentStep(
+            action: a, method: m, confirmed: confirmed, at: DateTime(2026));
+
+    ConsentPhaseData data(List<String> requests) =>
+        ConsentPhaseData(requests: requests, cookies: const []);
+
+    InspectionSummary summaryFor(ConsentRun run) {
+      final p = inspection(browser: browserSnap(dom: '<html></html>'))
+          .copyWith(consent: Present(run, source: DataSource.browser));
+      return deriveSummary(inputsFor(p, consent: deriveConsentPhases(p)));
+    }
+
+    Finding? find(InspectionSummary s, String id) =>
+        s.findings.where((f) => f.id == id).firstOrNull;
+
+    test('trackers before consent are a medium finding with facts', () {
+      final s = summaryFor(ConsentRun(
+        mode: ConsentMode.leaveAlone,
+        tool: 'Cookiebot',
+        outcome: ConsentOutcome.notNeeded,
+        phases: {
+          ConsentPhase.before: data([ga])
+        },
+      ));
+      final f = find(s, 'trackers-before-consent')!;
+      expect(f.severity, FindingSeverity.medium);
+      expect(f.title, '1 tracker(s) load before any consent');
+      expect(f.tab, 'privacy');
+      expect(s.facts['trackersBeforeConsent'], 1);
+      expect(s.facts['trackersBeforeConsentNames'], ['Google Analytics']);
+      expect(s.facts['consentTool'], 'Cookiebot');
+      expect(s.facts['consentAction'], 'none');
+      expect(s.facts['consentMethod'], isNull);
+      expect(s.facts['consentConfirmed'], isNull);
+      expect(s.facts['consentOutcome'], 'notNeeded');
+      expect(s.facts['trackersAfterReject'], isNull);
+      expect(s.facts['trackersAfterAccept'], isNull);
+    });
+
+    test('no trackers before consent: no finding, count 0', () {
+      final s = summaryFor(ConsentRun(
+        mode: ConsentMode.leaveAlone,
+        tool: 'Cookiebot',
+        outcome: ConsentOutcome.notNeeded,
+        phases: {ConsentPhase.before: data(const [])},
+      ));
+      expect(find(s, 'trackers-before-consent'), isNull);
+      expect(s.facts['trackersBeforeConsent'], 0);
+    });
+
+    test('no banner seen: before-consent facts are null', () {
+      final s = summaryFor(ConsentRun(
+        mode: ConsentMode.leaveAlone,
+        outcome: ConsentOutcome.notNeeded,
+        phases: {
+          ConsentPhase.before: data([ga])
+        },
+      ));
+      expect(find(s, 'trackers-before-consent'), isNull);
+      expect(s.facts['trackersBeforeConsent'], isNull);
+      expect(s.facts['trackersBeforeConsentNames'], isNull);
+    });
+
+    test('a confirmed reject with a tracker still active is high', () {
+      final s = summaryFor(ConsentRun(
+        mode: ConsentMode.rejectAll,
+        tool: 'Axeptio',
+        steps: [step(ConsentAction.reject, m: ConsentMethod.api)],
+        outcome: ConsentOutcome.handled,
+        phases: {
+          ConsentPhase.before: data([ga]),
+          ConsentPhase.afterReject: data([ga]),
+        },
+      ));
+      final f = find(s, 'trackers-despite-reject')!;
+      expect(f.severity, FindingSeverity.high);
+      expect(f.title, '1 tracker(s) stay active although consent was refused');
+      expect(f.tab, 'privacy');
+      expect(s.facts['consentAction'], 'reject');
+      expect(s.facts['consentMethod'], 'api');
+      expect(s.facts['consentConfirmed'], true);
+      expect(s.facts['trackersAfterReject'], 1);
+      expect(s.facts['trackersAfterRejectNames'], ['Google Analytics']);
+      expect(s.facts['trackersAfterAccept'], isNull);
+    });
+
+    test('an unconfirmed reject gives no finding and no count', () {
+      final s = summaryFor(ConsentRun(
+        mode: ConsentMode.rejectAll,
+        tool: 'Axeptio',
+        steps: [step(ConsentAction.reject, confirmed: false)],
+        outcome: ConsentOutcome.partial,
+        phases: {
+          ConsentPhase.before: data([ga]),
+          ConsentPhase.afterReject: data([ga]),
+        },
+      ));
+      expect(find(s, 'trackers-despite-reject'), isNull);
+      expect(s.facts['trackersAfterReject'], isNull);
+      expect(s.facts['trackersAfterRejectNames'], isNull);
+      expect(s.facts['consentConfirmed'], false);
+    });
+
+    test('a confirmed reject that cleaned up has no finding, count 0', () {
+      final s = summaryFor(ConsentRun(
+        mode: ConsentMode.rejectAll,
+        tool: 'Axeptio',
+        steps: [step(ConsentAction.reject)],
+        outcome: ConsentOutcome.handled,
+        phases: {
+          ConsentPhase.before: data([ga]),
+          ConsentPhase.afterReject: data(const []),
+        },
+      ));
+      expect(find(s, 'trackers-despite-reject'), isNull);
+      expect(s.facts['trackersAfterReject'], 0);
+    });
+
+    test('compare run: reject and accept facts', () {
+      final s = summaryFor(ConsentRun(
+        mode: ConsentMode.compare,
+        tool: 'Didomi',
+        steps: [
+          step(ConsentAction.reject),
+          step(ConsentAction.accept, confirmed: false),
+        ],
+        outcome: ConsentOutcome.partial,
+        phases: {
+          ConsentPhase.before: data([ga]),
+          ConsentPhase.afterReject: data(const []),
+          ConsentPhase.afterAccept: data([ga, fb]),
+        },
+      ));
+      expect(s.facts['consentAction'], 'compare');
+      expect(s.facts['consentMethod'], 'button');
+      expect(s.facts['consentConfirmed'], false);
+      expect(s.facts['consentOutcome'], 'partial');
+      expect(s.facts['trackersBeforeConsent'], 1);
+      expect(s.facts['trackersAfterReject'], 0);
+      expect(s.facts['trackersAfterAccept'], 1);
+      expect(s.facts['trackersAfterAcceptNames'], ['Facebook']);
+    });
+
+    test('the banner could not be answered is low', () {
+      final run = ConsentRun(
+        mode: ConsentMode.rejectAll,
+        tool: 'Cookiebot',
+        outcome: ConsentOutcome.notHandled,
+      );
+      final f = find(summaryFor(run), 'consent-not-handled')!;
+      expect(f.severity, FindingSeverity.low);
+      expect(f.title, 'The cookie banner could not be answered');
+      expect(f.tab, 'privacy');
+      final leave = ConsentRun(
+          mode: ConsentMode.leaveAlone,
+          tool: 'Cookiebot',
+          outcome: ConsentOutcome.notHandled);
+      expect(find(summaryFor(leave), 'consent-not-handled'), isNull);
+    });
+
+    test('consent already given is medium; before-consent facts are null', () {
+      final s = summaryFor(ConsentRun(
+        mode: ConsentMode.leaveAlone,
+        tool: 'Cookiebot',
+        alreadyAnswered: true,
+        outcome: ConsentOutcome.notNeeded,
+        phases: {
+          ConsentPhase.before: data([ga])
+        },
+      ));
+      final f = find(s, 'consent-already-given')!;
+      expect(f.severity, FindingSeverity.medium);
+      expect(f.title, 'Consent was already given earlier in this browser');
+      expect(find(s, 'trackers-before-consent'), isNull);
+      expect(s.facts['trackersBeforeConsent'], isNull);
+    });
+
+    test('without a consent run all consent facts are null', () {
+      final s = deriveSummary(inputsFor(inspection(browser: browserSnap())));
+      for (final k in [
+        'consentAction',
+        'consentMethod',
+        'consentConfirmed',
+        'consentOutcome',
+        'trackersBeforeConsent',
+        'trackersBeforeConsentNames',
+        'trackersAfterReject',
+        'trackersAfterRejectNames',
+        'trackersAfterAccept',
+        'trackersAfterAcceptNames',
+      ]) {
+        expect(s.facts.containsKey(k), isTrue, reason: k);
+        expect(s.facts[k], isNull, reason: k);
+      }
+    });
   });
 }

@@ -41,6 +41,9 @@ void main() {
     expect(
         lines.first, endsWith('finding1,finding2,finding3,finding4,finding5'));
     expect(lines[1], contains('High: Something'));
+    expect(lines.first, contains(',consentTool,consentAction,'));
+    expect(
+        lines.first, contains('trackersAfterReject,trackersAfterRejectNames'));
   });
 
   test('html escapes site text', () {

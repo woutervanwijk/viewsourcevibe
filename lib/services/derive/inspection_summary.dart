@@ -1,11 +1,14 @@
 import '../../models/app_tab.dart';
+import '../../models/inspection/consent_run.dart';
 import '../../models/inspection/observed.dart';
 import '../../models/inspection/page_inspection.dart';
 import '../../models/inspection/server_snapshot.dart';
+import '../../models/settings.dart';
 import '../../utils/site.dart';
 import '../detection/engine.dart';
 import '../sovereignty_service.dart';
 import 'block_page.dart';
+import 'consent_phases.dart';
 import 'cookies_view.dart';
 import 'detections_view.dart';
 import 'divergences.dart';
@@ -57,6 +60,9 @@ class SummaryInputs {
   final BlockPage? blockPage;
   final List<Divergence> divergences;
 
+  /// Null when there was no consent run.
+  final ConsentPhasesView? consent;
+
   const SummaryInputs({
     required this.inspection,
     required this.general,
@@ -66,15 +72,41 @@ class SummaryInputs {
     required this.sovereignty,
     required this.blockPage,
     required this.divergences,
+    this.consent,
   });
 }
 
 const List<String> summaryFactKeys = [
-  'url', 'finalUrl', 'status', 'blocked', 'requests', 'thirdPartyHosts',
-  'transferBytes', 'transferIsLowerBound', 'trackers', 'trackerNames',
-  'consentTool', 'cookies', 'advertisingCookies', 'analyticsCookies',
-  'securityHeadersPct', 'cspScore', 'certValidUntil',
-  'sovereigntyScore', 'sovereigntyGrade', 'sovereigntyCoverage',
+  'url',
+  'finalUrl',
+  'status',
+  'blocked',
+  'requests',
+  'thirdPartyHosts',
+  'transferBytes',
+  'transferIsLowerBound',
+  'trackers',
+  'trackerNames',
+  'consentTool',
+  'consentAction',
+  'consentMethod',
+  'consentConfirmed',
+  'consentOutcome',
+  'trackersBeforeConsent',
+  'trackersBeforeConsentNames',
+  'trackersAfterReject',
+  'trackersAfterRejectNames',
+  'trackersAfterAccept',
+  'trackersAfterAcceptNames',
+  'cookies',
+  'advertisingCookies',
+  'analyticsCookies',
+  'securityHeadersPct',
+  'cspScore',
+  'certValidUntil',
+  'sovereigntyScore',
+  'sovereigntyGrade',
+  'sovereigntyCoverage',
 ];
 
 class InspectionSummary {
@@ -129,6 +161,26 @@ InspectionSummary deriveSummary(SummaryInputs i) {
       : i.detections.detections
           .where((d) => d.category == DetectionCategory.consent)
           .firstOrNull;
+  final view = blocked ? null : i.consent;
+  final run = view?.run;
+  // "Before consent" means nothing without a banner or when consent already
+  // existed.
+  final beforeNames = view == null ||
+          run!.alreadyAnswered ||
+          (!view.hasSteps && run.tool == null)
+      ? null
+      : view.namesActiveIn(ConsentPhase.before);
+  final hasAction = run == null
+      ? (reject: false, accept: false)
+      : (
+          reject: run.steps.any((s) => s.action == ConsentAction.reject),
+          accept: run.steps.any((s) => s.action == ConsentAction.accept),
+        );
+  final afterReject =
+      view != null && run!.rejectConfirmed ? view.despiteReject : null;
+  final afterAccept = view != null && hasAction.accept
+      ? [for (final t in view.inPhase(ConsentPhase.afterAccept)) t.name]
+      : null;
   final thirdHosts = (resources == null || pageHost == null || blocked)
       ? null
       : {
@@ -147,6 +199,7 @@ InspectionSummary deriveSummary(SummaryInputs i) {
     ..._certHost(cert),
     ..._preConsent(blocked, consent, trackers),
     ..._trackers(blocked, trackers),
+    ..._consentFindings(view, beforeNames),
     ..._adCookies(blocked, cookies),
     ..._certExpiring(cert),
     ..._securityHeaders(audit),
@@ -177,8 +230,27 @@ InspectionSummary deriveSummary(SummaryInputs i) {
     'transferIsLowerBound':
         weight?.transfer == null ? null : weight!.transferLowerBound,
     'trackers': trackers?.length,
-    'trackerNames': trackers == null ? null : [for (final d in trackers) d.name],
-    'consentTool': consent?.name,
+    'trackerNames':
+        trackers == null ? null : [for (final d in trackers) d.name],
+    'consentTool': blocked ? null : (consent?.name ?? run?.tool),
+    'consentAction': switch (run?.mode) {
+      null => null,
+      ConsentMode.leaveAlone => 'none',
+      ConsentMode.rejectAll => 'reject',
+      ConsentMode.acceptAll => 'accept',
+      ConsentMode.compare => 'compare',
+    },
+    'consentMethod': run?.steps.firstOrNull?.method.name,
+    'consentConfirmed': run == null || run.steps.isEmpty
+        ? null
+        : run.steps.every((s) => s.confirmed),
+    'consentOutcome': run?.outcome.name,
+    'trackersBeforeConsent': beforeNames?.length,
+    'trackersBeforeConsentNames': beforeNames,
+    'trackersAfterReject': afterReject?.length,
+    'trackersAfterRejectNames': afterReject,
+    'trackersAfterAccept': afterAccept?.length,
+    'trackersAfterAcceptNames': afterAccept,
     'cookies': blocked ? null : cookies?.total,
     'advertisingCookies': blocked ? null : cookies?.advertisingCount,
     'analyticsCookies': blocked ? null : cookies?.analyticsCount,
@@ -207,8 +279,7 @@ List<Finding> _notLoaded(PageInspection p) =>
 List<Finding> _blockPage(BlockPage? b) => b == null
     ? const []
     : [
-        Finding('block-page', FindingSeverity.high,
-            'Not the site: ${b.detail}',
+        Finding('block-page', FindingSeverity.high, 'Not the site: ${b.detail}',
             tab: AppTab.browser.tag)
       ];
 
@@ -229,14 +300,14 @@ List<Finding> _noHttps(Uri? url) => url != null && url.scheme == 'http'
       ]
     : const [];
 
-List<Finding> _certExpired(CertificateModel? c) => c != null &&
-        c.validityExpired
-    ? [
-        Finding('cert-expired', FindingSeverity.high,
-            'Certificate expired (${c.validUntil})',
-            tab: AppTab.security.tag)
-      ]
-    : const [];
+List<Finding> _certExpired(CertificateModel? c) =>
+    c != null && c.validityExpired
+        ? [
+            Finding('cert-expired', FindingSeverity.high,
+                'Certificate expired (${c.validUntil})',
+                tab: AppTab.security.tag)
+          ]
+        : const [];
 
 List<Finding> _certHost(CertificateModel? c) => c != null && !c.hostMatches
     ? [
@@ -257,6 +328,33 @@ List<Finding> _preConsent(
     Finding('pre-consent', FindingSeverity.high,
         '$n tracker(s) active while ${consent.name} is present',
         tab: AppTab.privacy.tag)
+  ];
+}
+
+List<Finding> _consentFindings(
+    ConsentPhasesView? view, List<String>? beforeNames) {
+  if (view == null) return const [];
+  final run = view.run;
+  final before = beforeNames?.length ?? 0;
+  final despite = view.despiteReject.length;
+  return [
+    if (before > 0)
+      Finding('trackers-before-consent', FindingSeverity.medium,
+          '$before tracker(s) load before any consent',
+          tab: AppTab.privacy.tag),
+    if (despite > 0)
+      Finding('trackers-despite-reject', FindingSeverity.high,
+          '$despite tracker(s) stay active although consent was refused',
+          tab: AppTab.privacy.tag),
+    if (run.outcome == ConsentOutcome.notHandled &&
+        run.mode != ConsentMode.leaveAlone)
+      Finding('consent-not-handled', FindingSeverity.low,
+          'The cookie banner could not be answered',
+          tab: AppTab.privacy.tag),
+    if (run.alreadyAnswered)
+      Finding('consent-already-given', FindingSeverity.medium,
+          'Consent was already given earlier in this browser',
+          tab: AppTab.privacy.tag),
   ];
 }
 
@@ -299,7 +397,8 @@ List<Finding> _securityHeaders(SecurityAudit? a) {
       .map((c) => c.label)
       .join(', ');
   return [
-    Finding('security-headers',
+    Finding(
+        'security-headers',
         pct < kHeadersPoor ? FindingSeverity.medium : FindingSeverity.low,
         'Security headers: $pct% (missing: $missing)',
         tab: AppTab.security.tag)
@@ -315,7 +414,8 @@ List<Finding> _pageWeight(PageWeight? w) {
       ? ', ${(share * 100).round()}% in third-party iframes'
       : '';
   return [
-    Finding('page-weight',
+    Finding(
+        'page-weight',
         t > kWeightHeavy ? FindingSeverity.medium : FindingSeverity.low,
         'Page weight ${formatDownloadSize(t, prefix: w.transferPrefix)}$frameText',
         tab: AppTab.size.tag)
@@ -328,7 +428,8 @@ List<Finding> _sovereignty(SovereigntyReport? r) {
     return const [];
   }
   return [
-    Finding('sovereignty',
+    Finding(
+        'sovereignty',
         grade == 'Poor' ? FindingSeverity.medium : FindingSeverity.low,
         'Sovereignty: ${r.score} ($grade), coverage ${(r.coverage * 100).round()}%',
         tab: AppTab.sovereignty.tag)
