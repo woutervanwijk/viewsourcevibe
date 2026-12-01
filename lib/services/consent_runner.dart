@@ -47,6 +47,8 @@ class ConsentRunner {
 
       final beforeUrls = await page.resourceUrls();
       final seen = <String>{...beforeUrls};
+      var prevUrls = beforeUrls;
+      final baseline = page.currentUrl ?? pageUrl;
       phases[ConsentPhase.before] = ConsentPhaseData(
           requests: beforeUrls, cookies: await page.cookieNames());
 
@@ -73,7 +75,7 @@ class ConsentRunner {
             : ConsentMethod.button;
         await page.waitQuiet(phaseWait);
 
-        if (_navigatedAway(pageUrl, page.currentUrl)) {
+        if (_navigatedAway(baseline, page.currentUrl)) {
           steps.add(ConsentStep(
               action: action, method: method, confirmed: false, at: _clock()));
           return finish(ConsentOutcome.partial, 'site navigated away');
@@ -88,13 +90,13 @@ class ConsentRunner {
         ));
 
         final urls = await page.resourceUrls();
-        final reloaded =
-            beforeUrls.isNotEmpty && !urls.contains(beforeUrls.first);
+        final reloaded = prevUrls.isNotEmpty && !urls.contains(prevUrls.first);
         final fresh = [
           for (final u in urls)
             if (reloaded || !seen.contains(u)) u
         ];
         seen.addAll(urls);
+        prevUrls = urls;
         phases[action == ConsentAction.reject
                 ? ConsentPhase.afterReject
                 : ConsentPhase.afterAccept] =

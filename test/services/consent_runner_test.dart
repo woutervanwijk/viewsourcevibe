@@ -9,6 +9,7 @@ class FakeConsentPage implements ConsentPage {
   final List<List<String>> urlLists;
   final List<String> cookies;
   final Object? urlsError;
+  final int? throwOnUrlCall;
   final void Function(String op)? onConsent;
   final ops = <String>[];
   var _urlCall = 0;
@@ -20,6 +21,7 @@ class FakeConsentPage implements ConsentPage {
     this.urlLists = const [[]],
     this.cookies = const [],
     this.urlsError,
+    this.throwOnUrlCall,
     this.onConsent,
     this.currentUrl,
   });
@@ -34,6 +36,7 @@ class FakeConsentPage implements ConsentPage {
   @override
   Future<List<String>> resourceUrls() async {
     if (urlsError != null) throw urlsError!;
+    if (_urlCall == throwOnUrlCall) throw StateError('late boom');
     final i = _urlCall < urlLists.length ? _urlCall : urlLists.length - 1;
     _urlCall++;
     return urlLists[i];
@@ -203,5 +206,61 @@ void main() {
     expect(run.steps.single.confirmed, isFalse);
     expect(run.rejectConfirmed, isFalse);
     expect(run.outcome, ConsentOutcome.handled);
+  });
+
+  test('reload in reject phase is not carried into accept phase', () async {
+    final page = FakeConsentPage(
+      results: {
+        'probe': _r(),
+        'reject': _r(),
+        'accept': _r(),
+        'check': _r(answered: true),
+      },
+      urlLists: [
+        ['a'],
+        ['x', 'y'],
+        ['x', 'y', 'fb'],
+      ],
+    );
+    final run = await runner(page).run(ConsentMode.compare, pageUrl);
+    expect(run.phases[ConsentPhase.afterReject]!.requests, ['x', 'y']);
+    expect(run.phases[ConsentPhase.afterAccept]!.requests, ['fb']);
+  });
+
+  test('redirect at load is not navigation away', () async {
+    final page = FakeConsentPage(
+      results: {
+        'probe': _r(),
+        'reject': _r(),
+        'accept': _r(),
+        'check': _r(answered: true),
+      },
+      currentUrl: Uri.parse('https://www.example.com/'),
+    );
+    final run = await runner(page)
+        .run(ConsentMode.compare, Uri.parse('http://example.com/'));
+    expect(run.outcome, ConsentOutcome.handled);
+    expect(run.note, isNull);
+  });
+
+  test('error in a later phase keeps earlier phases', () async {
+    final page = FakeConsentPage(
+      results: {
+        'probe': _r(),
+        'reject': _r(),
+        'accept': _r(),
+        'check': _r(answered: true),
+      },
+      urlLists: [
+        ['a'],
+        ['a', 'b'],
+      ],
+      throwOnUrlCall: 2,
+    );
+    final run = await runner(page).run(ConsentMode.compare, pageUrl);
+    expect(run.outcome, ConsentOutcome.notHandled);
+    expect(run.phases.keys,
+        containsAll([ConsentPhase.before, ConsentPhase.afterReject]));
+    expect(run.phases.containsKey(ConsentPhase.afterAccept), isFalse);
   });
 }
