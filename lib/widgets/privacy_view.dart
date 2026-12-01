@@ -105,6 +105,15 @@ class PrivacyView extends StatelessWidget {
                       color: style(e.key).$2,
                     ),
               ),
+              if (e.key == DetectionCategory.social) ...[
+                const SizedBox(height: 4),
+                const Text(
+                  'Embedded posts, videos and share buttons track too: '
+                  'loading them sends the platform your IP address, the page '
+                  'you are on and its cookies, even if you never click them.',
+                  style: TextStyle(color: Colors.grey, fontSize: 13),
+                ),
+              ],
               const SizedBox(height: 8),
               ...e.value.map((hit) => _TrackerTile(hit: hit)),
             ],
