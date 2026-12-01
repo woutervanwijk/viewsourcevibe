@@ -36,6 +36,7 @@ import 'package:view_source_vibe/services/collectors/collector_world.dart';
 import 'package:view_source_vibe/services/collectors/file_loader.dart';
 import 'package:view_source_vibe/services/collectors/layout_payload.dart';
 import 'package:view_source_vibe/services/collectors/server_fetcher.dart';
+import 'package:view_source_vibe/services/derive/consent_phases.dart';
 import 'package:view_source_vibe/services/derive/cookies_view.dart';
 import 'package:view_source_vibe/services/derive/detections.dart';
 import 'package:view_source_vibe/services/derive/detections_view.dart';
@@ -665,6 +666,30 @@ class HtmlService extends ChangeNotifier {
           sources: sources);
     }
     return _detectionsView!;
+  }
+
+  ConsentPhasesView? _consentPhasesView;
+  ({Object consent, Object server, Object browser})? _consentPhasesKey;
+
+  /// Trackers per consent phase (null without a consent run). Cached on the
+  /// identity of the consent run and the snapshots the page URL comes from,
+  /// not on the PageInspection, which changes on every store merge.
+  ConsentPhasesView? get consentPhasesView {
+    final current = store.current;
+    final key = (
+      consent: current.consent,
+      server: current.server,
+      browser: current.browser
+    );
+    final old = _consentPhasesKey;
+    if (old == null ||
+        !identical(old.consent, key.consent) ||
+        !identical(old.server, key.server) ||
+        !identical(old.browser, key.browser)) {
+      _consentPhasesKey = key;
+      _consentPhasesView = deriveConsentPhases(current);
+    }
+    return _consentPhasesView;
   }
 
   void _startDetectionScan(DetectionTexts texts) {
