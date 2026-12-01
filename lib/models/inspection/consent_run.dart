@@ -8,7 +8,10 @@ enum ConsentAction { reject, accept }
 /// How a choice was made: the CMP's own API or a click on its banner.
 enum ConsentMethod { api, button }
 
-/// [notNeeded]: a Leave alone probe, or no banner found and nothing to do.
+/// [notNeeded]: a Leave alone probe, or no banner at all (the probe saw no
+/// consent tool and no consent button, and the first action found nothing).
+/// [notHandled]: a banner was seen but could not be answered, or the page
+/// failed during the run.
 enum ConsentOutcome { handled, partial, notHandled, notNeeded }
 
 /// Unknown names (e.g. from a newer app version) give null, never throw.

@@ -42,7 +42,8 @@ class FakeConsentPage implements ConsentPage {
   }
 
   @override
-  Future<List<String>> resourceUrls() async => ['https://a.test/app.js'];
+  Future<PageResources> resources() async =>
+      (urls: ['https://a.test/app.js'], timeOrigin: 1.0);
 
   @override
   Future<List<String>> cookieNames() async => const [];
@@ -403,6 +404,19 @@ void main() {
           () => Completer<int>().future, const Duration(milliseconds: 100),
           interval: const Duration(milliseconds: 20));
       expect(clock.elapsed, lessThan(const Duration(milliseconds: 400)));
+    });
+
+    test('waitResourcesQuiet keeps polling through errors during a reload',
+        () async {
+      var calls = 0;
+      await waitResourcesQuiet(() async {
+        calls++;
+        if (calls <= 2) throw StateError('document replaced');
+        return 3;
+      }, const Duration(seconds: 5),
+          interval: const Duration(milliseconds: 10),
+          quiet: const Duration(milliseconds: 40));
+      expect(calls, greaterThan(3));
     });
 
     test('waitResourcesQuiet stops once the count is quiet', () async {

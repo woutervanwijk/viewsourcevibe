@@ -1,12 +1,16 @@
 import '../models/inspection/consent_run.dart';
 import '../models/settings.dart';
 
+/// The page's resource URLs and its document's `performance.timeOrigin`
+/// (null when unknown): a new time origin means the document was reloaded.
+typedef PageResources = ({List<String> urls, double? timeOrigin});
+
 /// What the runner needs from the page. Implemented over the WebView.
 /// [consent] ops: 'probe' | 'accept' | 'reject' | 'check'; the result is
 /// `{tool, method: 'api'|'button'|null, present, answered, ok}`.
 abstract interface class ConsentPage {
   Future<Map<String, dynamic>?> consent(String op);
-  Future<List<String>> resourceUrls();
+  Future<PageResources> resources();
   Future<List<String>> cookieNames();
   Future<void> waitQuiet(Duration cap);
   Uri? get currentUrl;
@@ -26,31 +30,36 @@ class ConsentRunner {
   Future<ConsentRun> run(ConsentMode mode, Uri pageUrl) async {
     final phases = <ConsentPhase, ConsentPhaseData>{};
     final steps = <ConsentStep>[];
+    final notes = <String>[];
     String? tool;
     var alreadyAnswered = false;
 
-    ConsentRun finish(ConsentOutcome outcome, [String? note]) => ConsentRun(
-          mode: mode,
-          tool: tool,
-          alreadyAnswered: alreadyAnswered,
-          steps: steps,
-          phases: phases,
-          outcome: outcome,
-          note: note,
-        );
+    ConsentRun finish(ConsentOutcome outcome, [String? note]) {
+      final all = [...notes, if (note != null) note];
+      return ConsentRun(
+        mode: mode,
+        tool: tool,
+        alreadyAnswered: alreadyAnswered,
+        steps: steps,
+        phases: phases,
+        outcome: outcome,
+        note: all.isEmpty ? null : all.join('; '),
+      );
+    }
 
     try {
       final probe = await page.consent('probe');
       tool = _string(probe, 'tool');
       final probePresent = _flag(probe, 'present');
+      final probeSawBanner = _string(probe, 'method') != null;
       alreadyAnswered = probePresent && _flag(probe, 'answered');
 
-      final beforeUrls = await page.resourceUrls();
-      final seen = <String>{...beforeUrls};
-      var prevUrls = beforeUrls;
+      final before = await page.resources();
+      final seen = <String>{...before.urls};
+      var prev = before;
       final baseline = page.currentUrl ?? pageUrl;
       phases[ConsentPhase.before] = ConsentPhaseData(
-          requests: beforeUrls, cookies: await page.cookieNames());
+          requests: before.urls, cookies: await page.cookieNames());
 
       if (mode == ConsentMode.leaveAlone) {
         return finish(ConsentOutcome.notNeeded);
@@ -64,39 +73,61 @@ class ConsentRunner {
 
       for (final action in actions) {
         final first = action == actions.first;
+        if (_navigatedAway(baseline, page.currentUrl)) {
+          return finish(ConsentOutcome.partial, 'site navigated away');
+        }
         final result = await page.consent(action.name);
         if (!_flag(result, 'ok')) {
-          return first
+          if (!first) {
+            return finish(
+                ConsentOutcome.partial, '${action.name} not possible');
+          }
+          // Nothing seen by the probe and nothing to click: no banner.
+          return probeSawBanner
               ? finish(ConsentOutcome.notHandled)
-              : finish(ConsentOutcome.partial, '${action.name} not possible');
+              : finish(ConsentOutcome.notNeeded, 'no cookie banner found');
         }
         final method = _string(result, 'method') == 'api'
             ? ConsentMethod.api
             : ConsentMethod.button;
+        // Recorded now so a later error keeps it; confirmed after the check.
+        final step = ConsentStep(
+            action: action, method: method, confirmed: false, at: _clock());
+        steps.add(step);
         await page.waitQuiet(phaseWait);
 
         if (_navigatedAway(baseline, page.currentUrl)) {
-          steps.add(ConsentStep(
-              action: action, method: method, confirmed: false, at: _clock()));
           return finish(ConsentOutcome.partial, 'site navigated away');
         }
 
         final check = await page.consent('check');
-        steps.add(ConsentStep(
+        // An API that already reported "answered" before we acted cannot
+        // show that our reject took effect.
+        final unverifiable = alreadyAnswered &&
+            method == ConsentMethod.api &&
+            action == ConsentAction.reject;
+        if (unverifiable) {
+          notes.add('consent existed before; reject not verifiable');
+        }
+        steps[steps.length - 1] = ConsentStep(
           action: action,
           method: method,
-          confirmed: _flag(check, 'answered') && _flag(check, 'ok'),
-          at: _clock(),
-        ));
+          confirmed:
+              !unverifiable && _flag(check, 'answered') && _flag(check, 'ok'),
+          at: step.at,
+        );
 
-        final urls = await page.resourceUrls();
-        final reloaded = prevUrls.isNotEmpty && !urls.contains(prevUrls.first);
+        final now = await page.resources();
+        final urls = now.urls;
+        final reloaded = prev.timeOrigin != null && now.timeOrigin != null
+            ? prev.timeOrigin != now.timeOrigin
+            : prev.urls.isNotEmpty && !urls.contains(prev.urls.first);
         final fresh = [
           for (final u in urls)
             if (reloaded || !seen.contains(u)) u
         ];
         seen.addAll(urls);
-        prevUrls = urls;
+        prev = now;
         phases[action == ConsentAction.reject
                 ? ConsentPhase.afterReject
                 : ConsentPhase.afterAccept] =

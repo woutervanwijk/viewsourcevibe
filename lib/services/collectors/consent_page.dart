@@ -28,12 +28,14 @@ class WebViewConsentPage implements ConsentPage {
 
   static const _callTimeout = Duration(seconds: 10);
 
-  /// Resource URLs from the live performance timeline: a same-URL reload
-  /// starts a new one, which the runner detects.
+  /// Resource URLs from the live performance timeline plus the document's
+  /// time origin: a same-URL reload starts a new timeline with a new origin,
+  /// which the runner detects.
   static const _resourcesJs = '(function() { try { '
-      "return performance.getEntriesByType('resource')"
-      '.map(function(e) { return e.name; }); '
-      '} catch (e) { return []; } })()';
+      "return {urls: performance.getEntriesByType('resource')"
+      '.map(function(e) { return e.name; }), '
+      'origin: performance.timeOrigin}; '
+      '} catch (e) { return {urls: []}; } })()';
 
   @override
   Uri? get currentUrl => _url;
@@ -66,14 +68,19 @@ class WebViewConsentPage implements ConsentPage {
   }
 
   @override
-  Future<List<String>> resourceUrls() async {
-    final r = await _eval(_resourcesJs);
-    return r is List
-        ? [
-            for (final e in r)
-              if (e is String) e
-          ]
-        : const [];
+  Future<PageResources> resources() async {
+    final r = asStringMap(await _eval(_resourcesJs));
+    final urls = r?['urls'];
+    final origin = r?['origin'];
+    return (
+      urls: urls is List
+          ? [
+              for (final e in urls)
+                if (e is String) e
+            ]
+          : const <String>[],
+      timeOrigin: origin is num ? origin.toDouble() : null,
+    );
   }
 
   @override
@@ -89,12 +96,14 @@ class WebViewConsentPage implements ConsentPage {
 
   @override
   Future<void> waitQuiet(Duration cap) =>
-      waitResourcesQuiet(() async => (await resourceUrls()).length, cap);
+      waitResourcesQuiet(() async => (await resources()).urls.length, cap);
 }
 
 /// Polls [count] (the page's resource count) until it stops growing — the
 /// live network-quiet rule with short steps — and returns within [cap]: a
 /// poll that is still running when the cap is reached is not waited for.
+/// A poll that fails (the document is being replaced by a reload) counts as
+/// a change, so polling goes on until the new page is quiet or the cap.
 Future<void> waitResourcesQuiet(Future<int> Function() count, Duration cap,
     {Duration interval = const Duration(milliseconds: 500),
     Duration quiet = const Duration(milliseconds: 1500)}) async {
@@ -108,14 +117,16 @@ Future<void> waitResourcesQuiet(Future<int> Function() count, Duration cap,
       elapsed: clock.elapsed, sinceLastChange: clock.elapsed - lastChange)) {
     await Future<void>.delayed(interval < left() ? interval : left());
     if (left() <= Duration.zero) return;
-    final int n;
+    int? n;
     try {
       n = await count().timeout(left());
     } on TimeoutException {
       return;
+    } catch (_) {
+      n = null;
     }
-    if (n != last) {
-      last = n;
+    if (n == null || n != last) {
+      last = n ?? -1;
       lastChange = clock.elapsed;
     }
   }

@@ -7,7 +7,12 @@ class FakeConsentPage implements ConsentPage {
   /// Result per op; a missing op returns null.
   final Map<String, Map<String, dynamic>?> results;
   final List<List<String>> urlLists;
+
+  /// `performance.timeOrigin` per resources call (parallel to [urlLists]);
+  /// empty means the page does not report it.
+  final List<double?> origins;
   final List<String> cookies;
+  final String? throwOnOp;
   final Object? urlsError;
   final int? throwOnUrlCall;
   final void Function(String op)? onConsent;
@@ -19,7 +24,9 @@ class FakeConsentPage implements ConsentPage {
   FakeConsentPage({
     required this.results,
     this.urlLists = const [[]],
+    this.origins = const [],
     this.cookies = const [],
+    this.throwOnOp,
     this.urlsError,
     this.throwOnUrlCall,
     this.onConsent,
@@ -30,16 +37,20 @@ class FakeConsentPage implements ConsentPage {
   Future<Map<String, dynamic>?> consent(String op) async {
     ops.add(op);
     onConsent?.call(op);
+    if (op == throwOnOp) throw StateError('$op boom');
     return results[op];
   }
 
   @override
-  Future<List<String>> resourceUrls() async {
+  Future<PageResources> resources() async {
     if (urlsError != null) throw urlsError!;
     if (_urlCall == throwOnUrlCall) throw StateError('late boom');
     final i = _urlCall < urlLists.length ? _urlCall : urlLists.length - 1;
+    final origin = origins.isEmpty
+        ? null
+        : origins[_urlCall < origins.length ? _urlCall : origins.length - 1];
     _urlCall++;
-    return urlLists[i];
+    return (urls: urlLists[i], timeOrigin: origin);
   }
 
   @override
@@ -136,12 +147,38 @@ void main() {
       urlLists: [
         ['a'],
         ['a', 'b'],
+        ['a', 'fb'],
+      ],
+      origins: [1, 1, 2],
+    );
+    final run = await runner(page).run(ConsentMode.compare, pageUrl);
+    expect(run.phases[ConsentPhase.afterAccept]!.requests, ['a', 'fb']);
+    expect(run.outcome, ConsentOutcome.handled);
+  });
+
+  test('a reload after the reject counts every URL for that phase', () async {
+    final page = FakeConsentPage(
+      results: {'probe': _r(), 'reject': _r(), 'check': _r(answered: true)},
+      urlLists: [
+        ['a'],
+        ['a', 'fb'],
+      ],
+      origins: [1, 2],
+    );
+    final run = await runner(page).run(ConsentMode.rejectAll, pageUrl);
+    expect(run.phases[ConsentPhase.afterReject]!.requests, ['a', 'fb']);
+  });
+
+  test('without a time origin a lost first URL still means a reload', () async {
+    final page = FakeConsentPage(
+      results: {'probe': _r(), 'reject': _r(), 'check': _r(answered: true)},
+      urlLists: [
+        ['a'],
         ['x', 'fb'],
       ],
     );
-    final run = await runner(page).run(ConsentMode.compare, pageUrl);
-    expect(run.phases[ConsentPhase.afterAccept]!.requests, ['x', 'fb']);
-    expect(run.outcome, ConsentOutcome.handled);
+    final run = await runner(page).run(ConsentMode.rejectAll, pageUrl);
+    expect(run.phases[ConsentPhase.afterReject]!.requests, ['x', 'fb']);
   });
 
   test('navigation away ends the run as partial', () async {
@@ -171,14 +208,24 @@ void main() {
     expect(run.outcome, ConsentOutcome.handled);
   });
 
-  test('no banner is not handled', () async {
+  test('no banner at all is not needed', () async {
     final page = FakeConsentPage(results: {
-      'probe': _r(present: false, method: null),
-      'reject': _r(present: false, method: null, ok: false),
+      'probe': _r(tool: null, present: false, method: null, ok: false),
+      'reject': _r(tool: null, present: false, method: null, ok: false),
+    });
+    final run = await runner(page).run(ConsentMode.compare, pageUrl);
+    expect(run.outcome, ConsentOutcome.notNeeded);
+    expect(run.note, 'no cookie banner found');
+    expect(page.ops.contains('accept'), isFalse);
+  });
+
+  test('a banner that was seen but not answered is not handled', () async {
+    final page = FakeConsentPage(results: {
+      'probe': _r(tool: null, present: false, method: 'button'),
+      'reject': _r(tool: null, present: false, method: null, ok: false),
     });
     final run = await runner(page).run(ConsentMode.compare, pageUrl);
     expect(run.outcome, ConsentOutcome.notHandled);
-    expect(page.ops.contains('accept'), isFalse);
   });
 
   test('page errors become notHandled', () async {
@@ -192,8 +239,8 @@ void main() {
   test('null probe map is nothing found, not an exception', () async {
     final page = FakeConsentPage(results: {});
     final run = await runner(page).run(ConsentMode.rejectAll, pageUrl);
-    expect(run.outcome, ConsentOutcome.notHandled);
-    expect(run.note, isNull);
+    expect(run.outcome, ConsentOutcome.notNeeded);
+    expect(run.note, 'no cookie banner found');
   });
 
   test('unconfirmed reject is recorded', () async {
@@ -218,12 +265,13 @@ void main() {
       },
       urlLists: [
         ['a'],
-        ['x', 'y'],
-        ['x', 'y', 'fb'],
+        ['a', 'y'],
+        ['a', 'y', 'fb'],
       ],
+      origins: [1, 2, 2],
     );
     final run = await runner(page).run(ConsentMode.compare, pageUrl);
-    expect(run.phases[ConsentPhase.afterReject]!.requests, ['x', 'y']);
+    expect(run.phases[ConsentPhase.afterReject]!.requests, ['a', 'y']);
     expect(run.phases[ConsentPhase.afterAccept]!.requests, ['fb']);
   });
 
@@ -262,5 +310,65 @@ void main() {
     expect(run.phases.keys,
         containsAll([ConsentPhase.before, ConsentPhase.afterReject]));
     expect(run.phases.containsKey(ConsentPhase.afterAccept), isFalse);
+  });
+
+  test('a reject on an already answered page is not confirmed', () async {
+    final page = FakeConsentPage(results: {
+      'probe': _r(answered: true),
+      'reject': _r(answered: true),
+      'check': _r(answered: true),
+    });
+    final run = await runner(page).run(ConsentMode.rejectAll, pageUrl);
+    expect(run.alreadyAnswered, isTrue);
+    expect(run.steps.single.confirmed, isFalse);
+    expect(run.rejectConfirmed, isFalse);
+    expect(run.note, 'consent existed before; reject not verifiable');
+  });
+
+  test('the already-answered note is kept next to a later note', () async {
+    final page = FakeConsentPage(results: {
+      'probe': _r(answered: true),
+      'reject': _r(answered: true),
+      'accept': _r(ok: false),
+      'check': _r(answered: true),
+    });
+    final run = await runner(page).run(ConsentMode.compare, pageUrl);
+    expect(run.outcome, ConsentOutcome.partial);
+    expect(run.note,
+        'consent existed before; reject not verifiable; accept not possible');
+  });
+
+  test('navigation before an action stops the run', () async {
+    late FakeConsentPage page;
+    page = FakeConsentPage(
+      results: {
+        'probe': _r(),
+        'reject': _r(),
+        'accept': _r(),
+        'check': _r(answered: true),
+      },
+      currentUrl: pageUrl,
+      onConsent: (op) {
+        if (op == 'check') {
+          page.currentUrl = Uri.parse('https://example.com/other');
+        }
+      },
+    );
+    final run = await runner(page).run(ConsentMode.compare, pageUrl);
+    expect(page.ops.contains('accept'), isFalse);
+    expect(run.outcome, ConsentOutcome.partial);
+    expect(run.note, 'site navigated away');
+    expect(run.steps.single.action, ConsentAction.reject);
+  });
+
+  test('a throw after a successful action keeps the step', () async {
+    final page = FakeConsentPage(
+      results: {'probe': _r(), 'reject': _r()},
+      throwOnOp: 'check',
+    );
+    final run = await runner(page).run(ConsentMode.rejectAll, pageUrl);
+    expect(run.outcome, ConsentOutcome.notHandled);
+    expect(run.steps.single.action, ConsentAction.reject);
+    expect(run.steps.single.confirmed, isFalse);
   });
 }
