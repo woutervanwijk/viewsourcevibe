@@ -641,9 +641,10 @@ const catalog = <Entity>[
       origin: 'DE',
       aliases: ['Consentmanager.net'],
       consent: ConsentApi(
-          present: "typeof window.__cmp==='function'",
+          present:
+              "!!(typeof window.__cmp==='function'&&typeof window.__cmp('getCMPData')==='object'&&window.__cmp('getCMPData')&&'userChoiceExists' in window.__cmp('getCMPData'))",
           isAnswered:
-              "!!(typeof window.__cmp==='function'&&window.__cmp('getCMPData')&&window.__cmp('getCMPData').userChoiceExists)",
+              "!!(typeof window.__cmp==='function'&&window.__cmp('getCMPData')&&window.__cmp('getCMPData').userChoiceExists===true)",
           accept: "window.__cmp('setConsent',1)",
           reject: "window.__cmp('setConsent',0)")),
   Entity('Sourcepoint', _C.consent,
@@ -655,7 +656,7 @@ const catalog = <Entity>[
       logo: 'complianz.io'),
   Entity('tarteaucitron', _C.consent,
       patterns: [
-        r'tarteaucitron(?:\.[0-9a-f]+)?\.js',
+        r'''(?:^|[/"'])tarteaucitron(?:\.[0-9a-z]+)*\.js''',
         r'\btarteaucitron\.init\('
       ],
       origin: selfHosted,

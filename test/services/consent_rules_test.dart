@@ -37,4 +37,25 @@ void main() {
     );
     expect([for (final d in ds) d.name], contains('tarteaucitron'));
   });
+
+  test('Consentmanager present check is specific, not just __cmp', () {
+    final api =
+        consentRules.firstWhere((r) => r.$1.name == 'Consentmanager').$2;
+    expect(api.present, contains('userChoiceExists'));
+  });
+
+  test('tarteaucitron script pattern', () {
+    List<String> run(String src) => [
+          for (final d in detect(
+              pageUrl: 'https://example.com/',
+              html: '<script src="$src"></script>'))
+            d.name
+        ];
+    expect(
+        run('/tarteaucitron/tarteaucitron.min.js'), contains('tarteaucitron'));
+    expect(run('/tarteaucitron/tarteaucitron.services.min.js'),
+        contains('tarteaucitron'));
+    expect(run('/build/tarteaucitron.2777163b.js'), contains('tarteaucitron'));
+    expect(run('/js/mytarteaucitron.js'), isNot(contains('tarteaucitron')));
+  });
 }
