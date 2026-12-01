@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'browser_snapshot.dart';
+import 'consent_run.dart';
 import 'file_snapshot.dart';
 import 'observed.dart';
 import 'page_layout.dart';
@@ -11,6 +12,11 @@ import 'technique_signals.dart';
 /// [PageInspection.freshLoad] before the user asked for one.
 const kFreshLoadNotMeasured = Unavailable<BrowserSnapshot>(
     UnavailableReason.notApplicable, 'not measured');
+
+/// [PageInspection.consent] where no consent run happens (files, nothing
+/// loaded) or none was set up.
+const kConsentNotRun =
+    Unavailable<ConsentRun>(UnavailableReason.notApplicable, 'not run');
 
 /// No screenshot (yet) of a load.
 const kNoScreenshot =
@@ -92,6 +98,9 @@ class PageInspection {
   /// Native permission requests the page made (all denied), oldest first.
   final List<PermissionRequestEvent> permissionRequests;
 
+  /// The cookie-banner run (before/after consent phases).
+  final Observed<ConsentRun> consent;
+
   const PageInspection({
     required this.generation,
     required this.target,
@@ -110,6 +119,7 @@ class PageInspection {
     this.freshScreenshot = kNoScreenshot,
     this.layout = kLayoutNotMeasured,
     this.permissionRequests = const [],
+    this.consent = kConsentNotRun,
   });
 
   const PageInspection.empty()
@@ -133,7 +143,8 @@ class PageInspection {
         liveScreenshot = kNoScreenshot,
         freshScreenshot = kNoScreenshot,
         layout = kLayoutNotMeasured,
-        permissionRequests = const [];
+        permissionRequests = const [],
+        consent = kConsentNotRun;
 
   PageInspection copyWith({
     Observed<ServerSnapshot>? server,
@@ -151,6 +162,7 @@ class PageInspection {
     Observed<Uint8List>? freshScreenshot,
     Observed<PageLayout>? layout,
     List<PermissionRequestEvent>? permissionRequests,
+    Observed<ConsentRun>? consent,
   }) =>
       PageInspection(
         generation: generation,
@@ -172,6 +184,7 @@ class PageInspection {
         freshScreenshot: freshScreenshot ?? this.freshScreenshot,
         layout: layout ?? this.layout,
         permissionRequests: permissionRequests ?? this.permissionRequests,
+        consent: consent ?? this.consent,
       );
 
   bool _has(DataSource s) => switch (s) {

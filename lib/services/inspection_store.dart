@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../models/inspection/browser_snapshot.dart';
+import '../models/inspection/consent_run.dart';
 import '../models/inspection/file_snapshot.dart';
 import '../models/inspection/observed.dart';
 import '../models/inspection/page_inspection.dart';
@@ -34,6 +35,7 @@ class InspectionStore extends ChangeNotifier {
       server: const Pending(),
       browser: const Pending(),
       file: const Unavailable(UnavailableReason.notApplicable, 'not a file'),
+      consent: const Pending(),
       // primaryDocumentPreference is deliberately not carried over: begin* resets it.
     ));
     return gen;
@@ -177,6 +179,12 @@ class InspectionStore extends ChangeNotifier {
         freshTechniques: techniques ?? _techniquesFor(result),
         freshEstimates: const {},
         freshScreenshot: screenshot));
+  }
+
+  /// The cookie-banner run: Pending while it runs, then its result.
+  void applyConsent(int gen, Observed<ConsentRun> run) {
+    if (!_accepts(gen)) return;
+    _set(_current.copyWith(consent: run));
   }
 
   /// No signals given: Pending while the load runs, Unavailable where there
