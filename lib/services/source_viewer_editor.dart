@@ -348,6 +348,11 @@ class SourceViewerEditor {
             ),
           );
           final bottomInset = MediaQuery.of(context).padding.bottom + 50;
+          // re_editor reads colors from package:flutter/material's Theme, which
+          // isn't in the tree since we use material_ui — it would fall back to
+          // a light theme (near-black text in dark mode). Pass them explicitly.
+          final theme = Theme.of(context);
+          final selectionColor = theme.colorScheme.primary.withAlpha(102);
           return RepaintBoundary(
               child: CodeEditor(
             scrollController: scrollController,
@@ -365,6 +370,10 @@ class SourceViewerEditor {
                 'Consolas',
               ],
               fontHeight: 1.2,
+              textColor: theme.colorScheme.onSurface,
+              selectionColor: selectionColor,
+              highlightColor: selectionColor,
+              cursorColor: theme.colorScheme.primary,
               codeTheme: CodeHighlightTheme(
                   languages: {languageName: CodeHighlightThemeMode(mode: mode)},
                   theme: getThemeByName(themeName)),
