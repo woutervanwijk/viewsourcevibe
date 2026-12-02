@@ -157,9 +157,11 @@ class SettingsScreen extends StatelessWidget {
                       title: 'Cookie banners',
                       description:
                           "Answer cookie banners after the page loads and compare what loads before and after. Accept, Reject and Compare clear the site's data first, which signs you out of that site in the in-app browser.",
-                      control: DropdownButton<ConsentMode>(
+                      // Below the text: as a side control its long labels squeeze the
+                      // description.
+                      below: DropdownButton<ConsentMode>(
                         value: settings.consentMode,
-                        isDense: true,
+                        isExpanded: true,
                         iconSize: 18,
                         underline: const SizedBox.shrink(),
                         borderRadius: BorderRadius.circular(kUiRadius),
@@ -174,7 +176,8 @@ class SettingsScreen extends StatelessWidget {
                           for (final m in ConsentMode.values)
                             DropdownMenuItem(
                               value: m,
-                              child: Text(m.label),
+                              child: Text(m.label,
+                                  overflow: TextOverflow.ellipsis),
                             ),
                         ],
                       ),
