@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:view_source_vibe/main.dart';
 import 'package:view_source_vibe/models/html_file.dart';
 import 'package:view_source_vibe/models/inspection/file_snapshot.dart';
+import 'package:view_source_vibe/models/settings.dart';
 import 'package:view_source_vibe/services/html_service.dart';
 
 /// Records which load entry point was used instead of doing real work.
@@ -15,6 +16,8 @@ class _RecordingHtmlService extends HtmlService {
     int? switchToTab,
     bool skipWebViewLoad = false,
     bool forceReload = false,
+    ConsentMode? consentMode,
+    bool clearSiteDataForConsent = true,
   }) async {
     loadedUrls.add(url);
   }

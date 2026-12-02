@@ -55,6 +55,32 @@ void main() {
     expect(File('${tmp.path}/sites/${row.slug}.zip').existsSync(), isTrue);
   });
 
+  test('waits while consent is pending', () async {
+    final t = FakeBatchTarget()
+      ..pendingFor['a.test'] = 2
+      ..pendingAs['a.test'] = ['consent'];
+    final r = runner(t);
+    final seen = <List<String>>[];
+    r.addListener(() => seen.add(r.currentPending));
+    await r.run([Uri.parse('https://a.test/')], options: fast);
+    expect(seen, anyElement(equals(['consent'])));
+    expect(r.rows.single.state, 'done');
+  });
+
+  test('passes the consent mode to open', () async {
+    final t = FakeBatchTarget();
+    await runner(t).run([Uri.parse('https://a.test/')],
+        options: const BatchOptions(
+            consentMode: ConsentMode.acceptAll,
+            timeout: Duration(milliseconds: 50),
+            linger: Duration.zero));
+    expect(t.consentModes, [ConsentMode.acceptAll]);
+  });
+
+  test('BatchOptions defaults to compare', () {
+    expect(const BatchOptions().consentMode, ConsentMode.compare);
+  });
+
   test('a failing site does not stop the batch', () async {
     final t = FakeBatchTarget()..failOpen.add('bad.test');
     final r = runner(t);
@@ -238,6 +264,26 @@ void main() {
       target = HtmlServiceBatchTarget(service);
     });
     tearDown(() => service.dispose());
+
+    test('pendingAnalyses lists consent while running', () {
+      expect(pendingAnalyses(service), isNot(contains('consent')));
+      service.consentRunning = true;
+      expect(pendingAnalyses(service), contains('consent'));
+      service.consentRunning = false;
+    });
+
+    test('a same-URL reload is still on, another URL is not', () async {
+      final url = Uri.parse('https://a.test/');
+      final open = target.open(url);
+      await pumpEventQueue();
+      fetcher.pending.single.complete(okSnapshot('https://a.test/', '<p>'));
+      await open;
+      final reload = service.loadUrl('https://a.test/#x');
+      await pumpEventQueue();
+      fetcher.pending.last.complete(okSnapshot('https://a.test/', '<p>'));
+      await reload;
+      expect(target.stillOn(url), isTrue);
+    });
 
     test('a dead URL is not loaded and names the failure', () async {
       final url = Uri.parse('https://dead.test/');

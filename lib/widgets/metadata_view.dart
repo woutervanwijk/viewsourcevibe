@@ -261,7 +261,8 @@ class MetadataView extends StatelessWidget {
                     final htmlService =
                         Provider.of<HtmlService>(context, listen: false);
                     htmlService.loadFromUrl(favicon,
-                        switchToTab: HtmlService.viewerTab);
+                        switchToTab: HtmlService.viewerTab,
+                        consentMode: ConsentMode.leaveAlone);
                   },
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
@@ -310,7 +311,8 @@ class MetadataView extends StatelessWidget {
                 final htmlService =
                     Provider.of<HtmlService>(context, listen: false);
                 htmlService.loadFromUrl(image,
-                    switchToTab: HtmlService.viewerTab);
+                    switchToTab: HtmlService.viewerTab,
+                    consentMode: ConsentMode.leaveAlone);
               },
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12),
@@ -641,7 +643,9 @@ class MetadataView extends StatelessWidget {
       child: GestureDetector(
         onTap: () {
           final htmlService = Provider.of<HtmlService>(context, listen: false);
-          htmlService.loadFromUrl(image, switchToTab: HtmlService.viewerTab);
+          htmlService.loadFromUrl(image,
+              switchToTab: HtmlService.viewerTab,
+              consentMode: ConsentMode.leaveAlone);
         },
         child: ClipRRect(
           borderRadius: const BorderRadius.only(
@@ -751,7 +755,8 @@ class MetadataView extends StatelessWidget {
                                 context,
                                 listen: false);
                             htmlService.loadFromUrl(url.toString(),
-                                switchToTab: HtmlService.viewerTab);
+                                switchToTab: HtmlService.viewerTab,
+                                consentMode: ConsentMode.leaveAlone);
                           },
                     onLongPress: () {
                       Clipboard.setData(ClipboardData(text: url.toString()));
@@ -1046,7 +1051,8 @@ class MetadataView extends StatelessWidget {
                           final htmlService =
                               Provider.of<HtmlService>(context, listen: false);
                           htmlService.loadFromUrl(value,
-                              switchToTab: HtmlService.viewerTab);
+                              switchToTab: HtmlService.viewerTab,
+                              consentMode: ConsentMode.leaveAlone);
                         }
                       : null,
                 ),
@@ -1059,7 +1065,8 @@ class MetadataView extends StatelessWidget {
                     final htmlService =
                         Provider.of<HtmlService>(context, listen: false);
                     htmlService.loadFromUrl(value,
-                        switchToTab: HtmlService.viewerTab);
+                        switchToTab: HtmlService.viewerTab,
+                        consentMode: ConsentMode.leaveAlone);
                   } else {
                     Clipboard.setData(ClipboardData(text: value));
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -1164,7 +1171,8 @@ class MetadataView extends StatelessWidget {
                       final htmlService =
                           Provider.of<HtmlService>(context, listen: false);
                       htmlService.loadFromUrl(url,
-                          switchToTab: HtmlService.viewerTab);
+                          switchToTab: HtmlService.viewerTab,
+                          consentMode: ConsentMode.leaveAlone);
                     },
             ),
           );

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:view_source_vibe/models/inspection/observed.dart';
 import 'package:view_source_vibe/models/inspection/page_inspection.dart';
 import 'package:view_source_vibe/models/inspection/server_snapshot.dart';
+import 'package:view_source_vibe/models/settings.dart';
 import 'package:view_source_vibe/services/batch_summary.dart';
 import 'package:view_source_vibe/services/derive/inspection_summary.dart';
 import 'package:view_source_vibe/services/html_service.dart';
@@ -19,6 +20,7 @@ import 'package:view_source_vibe/services/site_data_cleaner.dart' as cleaner;
 List<String> pendingAnalyses(HtmlService s) => [
       if (s.isLoading) 'loading',
       if (!s.store.current.browserSettled) 'browserSettled',
+      if (s.consentRunning) 'consent',
       if (s.detectionsView.scanning) 'detections',
       if (s.generalView is Pending) 'general',
       if (s.securityView is Pending) 'security',
@@ -68,16 +70,20 @@ class BatchOptions {
   final Duration timeout;
   final Duration linger;
   final bool freshLoad;
+
+  /// What the cookie-banner step does on each site.
+  final ConsentMode consentMode;
   const BatchOptions({
     this.clearSiteData = true,
     this.timeout = const Duration(seconds: 90),
     this.linger = const Duration(seconds: 5),
     this.freshLoad = false,
+    this.consentMode = ConsentMode.compare,
   });
 }
 
 abstract interface class BatchTarget {
-  Future<void> open(Uri url);
+  Future<void> open(Uri url, {ConsentMode consentMode = ConsentMode.compare});
   List<String> pending();
   void collectLate();
   Future<void> clearSiteData(Uri url);
@@ -104,11 +110,16 @@ class HtmlServiceBatchTarget implements BatchTarget {
   /// Store generation right after [open].
   int? _generation;
 
+  /// The batch clears site data itself (its own option), so the load does
+  /// not clear again for the consent step.
   @override
-  Future<void> open(Uri url) async {
+  Future<void> open(Uri url,
+      {ConsentMode consentMode = ConsentMode.compare}) async {
     _generation = null;
     await service.loadFromUrl(url.toString(),
-        switchToTab: HtmlService.browserTab);
+        switchToTab: HtmlService.browserTab,
+        consentMode: consentMode,
+        clearSiteDataForConsent: false);
     _generation = service.store.current.generation;
   }
 
@@ -142,11 +153,15 @@ class HtmlServiceBatchTarget implements BatchTarget {
         _ => null,
       };
 
+  /// A reload of the same URL (a site that reloads after the consent
+  /// choice) is still on it; another URL is not.
   @override
   bool stillOn(Uri url) {
+    final gen = _generation;
     final p = service.store.current;
     final target = p.target;
-    return p.generation == _generation &&
+    return gen != null &&
+        p.generation >= gen &&
         target is UrlTarget &&
         HtmlService.sameUrl(target.url, url);
   }
@@ -307,7 +322,7 @@ class BatchRunner extends ChangeNotifier {
         await _target.clearSiteData(url);
       }
       _setPhase('loading');
-      await _target.open(url);
+      await _target.open(url, consentMode: o.consentMode);
       await Future<void>.delayed(_settle);
       final clock = Stopwatch()..start();
       var pending = _target.pending();

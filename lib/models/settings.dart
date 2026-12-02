@@ -20,6 +20,17 @@ class ThemeMetadata {
 // Theme mode options
 enum ThemeModeOption { system, light, dark }
 
+// How cookie banners are handled when a page loads
+enum ConsentMode {
+  leaveAlone('Leave alone'),
+  acceptAll('Accept all'),
+  rejectAll('Reject all'),
+  compare('Compare (reject, then accept)');
+
+  const ConsentMode(this.label);
+  final String label;
+}
+
 class AppSettings with ChangeNotifier {
   static const String _prefsDarkMode = 'darkMode';
   static const String _prefsThemeName = 'themeName';
@@ -33,6 +44,7 @@ class AppSettings with ChangeNotifier {
   static const String _prefsScrollToLoadLazy = 'scrollToLoadLazy';
   static const String _prefsDisableBrowserCache = 'disableBrowserCache';
   static const String _prefsCleanCookies = 'cleanCookies';
+  static const String _prefsConsentMode = 'consentMode';
   static const String _prefsLowResourceMode = 'lowResourceMode';
   static const String _prefsHomeJurisdiction = 'homeJurisdiction';
   static const String _prefsSiteJurisdictions = 'siteJurisdictions';
@@ -56,6 +68,7 @@ class AppSettings with ChangeNotifier {
   bool _scrollThroughPage = true;
   bool _disableBrowserCache = false;
   bool _cleanCookies = false;
+  ConsentMode _consentMode = ConsentMode.leaveAlone;
   bool _lowResourceMode = false;
   String? _homeJurisdiction; // null = from device locale
   Map<String, String> _siteJurisdictions = {}; // domain -> jurisdiction
@@ -80,6 +93,7 @@ class AppSettings with ChangeNotifier {
 
   /// Clear all cookies before every page load: each visit starts cookieless.
   bool get cleanCookies => _cleanCookies;
+  ConsentMode get consentMode => _consentMode;
 
   /// For older devices: pause the Browser/Reader WebView while its tab is
   /// hidden, require a tap before media plays, and let the system reclaim
@@ -325,6 +339,14 @@ class AppSettings with ChangeNotifier {
     }
   }
 
+  set consentMode(ConsentMode value) {
+    if (_consentMode != value) {
+      _consentMode = value;
+      _saveSetting(_prefsConsentMode, value.name);
+      notifyListeners();
+    }
+  }
+
   set lowResourceMode(bool value) {
     if (_lowResourceMode != value) {
       _lowResourceMode = value;
@@ -386,6 +408,11 @@ class AppSettings with ChangeNotifier {
         true;
     _disableBrowserCache = _prefs!.getBool(_prefsDisableBrowserCache) ?? false;
     _cleanCookies = _prefs!.getBool(_prefsCleanCookies) ?? false;
+    final storedConsent = _prefs!.getString(_prefsConsentMode);
+    _consentMode = ConsentMode.values.firstWhere(
+      (m) => m.name == storedConsent,
+      orElse: () => ConsentMode.leaveAlone,
+    );
     _lowResourceMode = _prefs!.getBool(_prefsLowResourceMode) ?? false;
     final home = _prefs!.getString(_prefsHomeJurisdiction);
     _homeJurisdiction = (home == null || home.isEmpty) ? null : home;
@@ -426,6 +453,7 @@ class AppSettings with ChangeNotifier {
     _scrollThroughPage = true;
     _disableBrowserCache = false;
     _cleanCookies = false;
+    _consentMode = ConsentMode.leaveAlone;
     _lowResourceMode = false;
 
     // Save the default values
@@ -447,6 +475,7 @@ class AppSettings with ChangeNotifier {
     await _saveSetting(_prefsScrollThroughPage, _scrollThroughPage);
     await _saveSetting(_prefsDisableBrowserCache, _disableBrowserCache);
     await _saveSetting(_prefsCleanCookies, _cleanCookies);
+    await _saveSetting(_prefsConsentMode, _consentMode.name);
     await _saveSetting(_prefsLowResourceMode, _lowResourceMode);
   }
 

@@ -438,7 +438,9 @@ Future<void> _performDelayedInitialization(
             try {
               htmlService
                   .loadFromUrl(savedState.pendingUrl!,
-                      switchToTab: HtmlService.browserTab)
+                      switchToTab: HtmlService.browserTab,
+                      // A restored session is not a new inspection.
+                      consentMode: ConsentMode.leaveAlone)
                   .catchError((e) {
                 debugPrint('❌ Failed to restore pending URL async: $e');
               });
@@ -455,7 +457,9 @@ Future<void> _performDelayedInitialization(
                 debugPrint('🌐 Restoring URL: ${savedState.filePath}');
                 htmlService
                     .loadFromUrl(savedState.filePath!,
-                        switchToTab: HtmlService.browserTab)
+                        switchToTab: HtmlService.browserTab,
+                        // A restored session is not a new inspection.
+                        consentMode: ConsentMode.leaveAlone)
                     .catchError((e) {
                   debugPrint('❌ Failed to restore URL async: $e');
                 });

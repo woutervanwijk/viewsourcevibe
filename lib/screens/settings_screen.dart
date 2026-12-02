@@ -153,6 +153,34 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     _settingsTile(
                       context: context,
+                      icon: Icons.cookie_outlined,
+                      title: 'Cookie banners',
+                      description:
+                          "Answer cookie banners after the page loads and compare what loads before and after. Accept, Reject and Compare clear the site's data first, which signs you out of that site in the in-app browser.",
+                      control: DropdownButton<ConsentMode>(
+                        value: settings.consentMode,
+                        isDense: true,
+                        iconSize: 18,
+                        underline: const SizedBox.shrink(),
+                        borderRadius: BorderRadius.circular(kUiRadius),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: scheme.onSurface,
+                        ),
+                        onChanged: (value) {
+                          if (value != null) settings.consentMode = value;
+                        },
+                        items: [
+                          for (final m in ConsentMode.values)
+                            DropdownMenuItem(
+                              value: m,
+                              child: Text(m.label),
+                            ),
+                        ],
+                      ),
+                    ),
+                    _settingsTile(
+                      context: context,
                       icon: Icons.battery_saver_outlined,
                       title: 'Low resource mode',
                       description:

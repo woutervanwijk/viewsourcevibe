@@ -1,4 +1,5 @@
 import 'package:archive/archive.dart';
+import 'package:view_source_vibe/models/settings.dart';
 import 'package:view_source_vibe/services/batch_runner.dart';
 import 'package:view_source_vibe/services/derive/inspection_summary.dart';
 
@@ -7,6 +8,12 @@ class FakeBatchTarget implements BatchTarget {
 
   /// Host -> polls it stays pending; -1 = forever.
   final pendingFor = <String, int>{};
+
+  /// Host -> what it reports as pending (default: sovereignty).
+  final pendingAs = <String, List<String>>{};
+
+  /// The consent mode of each [open], in order.
+  final consentModes = <ConsentMode>[];
   final failOpen = <String>{};
 
   /// Hosts whose page did not load (server and browser both failed).
@@ -27,8 +34,10 @@ class FakeBatchTarget implements BatchTarget {
   final _polls = <String, int>{};
 
   @override
-  Future<void> open(Uri url) async {
+  Future<void> open(Uri url,
+      {ConsentMode consentMode = ConsentMode.compare}) async {
     calls.add('open $url');
+    consentModes.add(consentMode);
     if (failOpen.contains(url.host)) {
       throw StateError('cannot open ${url.host}');
     }
@@ -41,7 +50,9 @@ class FakeBatchTarget implements BatchTarget {
     final host = _current!.host;
     final limit = pendingFor[host] ?? 0;
     final n = _polls[host] = (_polls[host] ?? 0) + 1;
-    return limit == -1 || n <= limit ? ['sovereignty'] : [];
+    return limit == -1 || n <= limit
+        ? (pendingAs[host] ?? const ['sovereignty'])
+        : [];
   }
 
   @override

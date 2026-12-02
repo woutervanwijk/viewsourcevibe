@@ -2,6 +2,8 @@
 // Every tab (Privacy, Services, Metadata, Sovereignty) and the logos read
 // from this catalogue, so a service has one name and one set of signals.
 
+import 'consent_rules.dart';
+
 enum DetectionCategory {
   // Tracking (shown in Privacy; weight orders them by intrusiveness).
   advertising('Advertising', tracking: 5),
@@ -77,6 +79,9 @@ class Entity {
   /// for services that are not trackers but still log who visits.
   final List<String> beacons;
 
+  /// How to drive this consent tool's own accept/reject API, if it has one.
+  final ConsentApi? consent;
+
   const Entity(
     this.name,
     this.category, {
@@ -90,6 +95,7 @@ class Entity {
     this.aliases = const [],
     this.parent,
     this.beacons = const [],
+    this.consent,
   });
 
   String? get logoDomain => logo ?? hosts.firstOrNull;
@@ -585,14 +591,34 @@ const catalog = <Entity>[
       logo: 'attentive.com'),
 
   // ── Consent ──────────────────────────────────────────────────────────────
+  // Consent APIs below: verify live in Task 10.
   Entity('Cookiebot', _C.consent,
-      hosts: ['cookiebot.com', 'cookiebot.eu'], origin: 'DE'),
+      hosts: ['cookiebot.com', 'cookiebot.eu'],
+      origin: 'DE',
+      consent: ConsentApi(
+          present: "!!(window.Cookiebot&&window.Cookiebot.submitCustomConsent)",
+          isAnswered: "!!(window.Cookiebot&&window.Cookiebot.hasResponse)",
+          accept: "window.Cookiebot.submitCustomConsent(true,true,true)",
+          reject: "window.Cookiebot.submitCustomConsent(false,false,false)")),
   Entity('OneTrust', _C.consent,
       hosts: ['cookielaw.org', 'onetrust.com'],
       patterns: [r'otSDKStub\.js'],
-      origin: 'US'),
+      origin: 'US',
+      consent: ConsentApi(
+          present: "!!(window.OneTrust&&window.OneTrust.AllowAll)",
+          isAnswered: "!!(window.OneTrust&&window.OneTrust.IsAlertBoxClosed())",
+          accept: "window.OneTrust.AllowAll()",
+          reject: "window.OneTrust.RejectAll()")),
   Entity('Usercentrics', _C.consent,
-      hosts: ['usercentrics.eu'], origin: 'DE', logo: 'usercentrics.com'),
+      hosts: ['usercentrics.eu'],
+      origin: 'DE',
+      logo: 'usercentrics.com',
+      consent: ConsentApi(
+          present: "!!(window.UC_UI&&window.UC_UI.acceptAllConsents)",
+          isAnswered:
+              "!!(window.UC_UI&&(window.UC_UI.areAllConsentsAccepted()||window.UC_UI.isConsentRequired()===false))",
+          accept: "window.UC_UI.acceptAllConsents()",
+          reject: "window.UC_UI.denyAllConsents()")),
   Entity('TrustArc', _C.consent,
       hosts: ['trustarc.com', 'truste.com'], origin: 'US'),
   Entity('CookieYes', _C.consent,
@@ -601,12 +627,26 @@ const catalog = <Entity>[
   Entity('Cassie', _C.consent,
       hosts: ['cassiecloud.com'], origin: 'GB', logo: 'cassie.co'),
   Entity('Didomi', _C.consent,
-      hosts: ['didomi.io', 'privacy-center.org'], origin: 'FR'),
+      hosts: ['didomi.io', 'privacy-center.org'],
+      origin: 'FR',
+      consent: ConsentApi(
+          present: "!!(window.Didomi&&window.Didomi.setUserAgreeToAll)",
+          isAnswered:
+              "!!(window.Didomi&&window.Didomi.shouldConsentBeCollected()===false)",
+          accept: "window.Didomi.setUserAgreeToAll()",
+          reject: "window.Didomi.setUserDisagreeToAll()")),
   Entity('Iubenda', _C.consent, hosts: ['iubenda.com'], origin: 'IT'),
   Entity('Consentmanager', _C.consent,
       hosts: ['consentmanager.net'],
       origin: 'DE',
-      aliases: ['Consentmanager.net']),
+      aliases: ['Consentmanager.net'],
+      consent: ConsentApi(
+          present:
+              "!!(typeof window.__cmp==='function'&&typeof window.__cmp('getCMPData')==='object'&&window.__cmp('getCMPData')&&'userChoiceExists' in window.__cmp('getCMPData'))",
+          isAnswered:
+              "!!(typeof window.__cmp==='function'&&window.__cmp('getCMPData')&&window.__cmp('getCMPData').userChoiceExists===true)",
+          accept: "window.__cmp('setConsent',1)",
+          reject: "window.__cmp('setConsent',0)")),
   Entity('Sourcepoint', _C.consent,
       hosts: ['sourcepoint.com', 'privacy-mgmt.com'], origin: 'US'),
   Entity('CookieFirst', _C.consent, hosts: ['cookiefirst.com'], origin: 'NL'),
@@ -614,6 +654,21 @@ const catalog = <Entity>[
       patterns: [r'/plugins/complianz-gdpr/', r'\bcmplz_'],
       origin: selfHosted,
       logo: 'complianz.io'),
+  Entity('tarteaucitron', _C.consent,
+      patterns: [
+        r'''(?:^|[/"'])tarteaucitron(?:\.[0-9a-z]+)*\.js''',
+        r'\btarteaucitron\.init\('
+      ],
+      origin: selfHosted,
+      logo: 'tarteaucitron.io',
+      consent: ConsentApi(
+          present:
+              "!!(window.tarteaucitron&&window.tarteaucitron.userInterface)",
+          isAnswered: "document.cookie.indexOf('tarteaucitron=')>=0",
+          accept: "window.tarteaucitron.userInterface.respondAll(true)",
+          reject: "window.tarteaucitron.userInterface.respondAll(false)")),
+  Entity('Axeptio', _C.consent,
+      hosts: ['axept.io', 'axeptio.eu'], origin: 'FR'),
 
   // ── Fonts & icons ────────────────────────────────────────────────────────
   Entity('Google Fonts', _C.fonts,

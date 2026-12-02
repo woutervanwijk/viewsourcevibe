@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:view_source_vibe/models/inspection/browser_snapshot.dart';
+import 'package:view_source_vibe/models/inspection/consent_run.dart';
+import 'package:view_source_vibe/models/settings.dart';
 import 'package:view_source_vibe/models/inspection/file_snapshot.dart';
 import 'package:view_source_vibe/models/inspection/observed.dart';
 import 'package:view_source_vibe/models/inspection/page_inspection.dart';
@@ -627,6 +629,27 @@ void main() {
         store.addPermissionRequest(gen, ev('https://a.test', ['camera']));
       }
       expect(store.current.permissionRequests.length, 50);
+    });
+  });
+
+  group('applyConsent', () {
+    const run = ConsentRun(
+        mode: ConsentMode.rejectAll, outcome: ConsentOutcome.notNeeded);
+
+    test('applyConsent sets consent on the current inspection', () {
+      final store = InspectionStore();
+      final g = store.beginUrl(Uri.parse('https://a.test/'));
+      expect(store.current.consent, isA<Pending<ConsentRun>>());
+      store.applyConsent(g, const Present(run, source: DataSource.browser));
+      expect(store.current.consent, isA<Present<ConsentRun>>());
+    });
+
+    test('applyConsent ignores an older generation', () {
+      final store = InspectionStore();
+      final g = store.beginUrl(Uri.parse('https://a.test/'));
+      store.beginUrl(Uri.parse('https://b.test/'));
+      store.applyConsent(g, const Present(run, source: DataSource.browser));
+      expect(store.current.consent, isA<Pending<ConsentRun>>());
     });
   });
 }

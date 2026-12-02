@@ -10,6 +10,7 @@ import 'package:view_source_vibe/widgets/service_logo.dart';
 import 'package:view_source_vibe/widgets/evidence_view.dart';
 import 'package:view_source_vibe/widgets/privacy_view.dart';
 import 'package:view_source_vibe/models/detection_evidence.dart';
+import 'package:view_source_vibe/models/settings.dart';
 
 class ServicesView extends StatelessWidget {
   const ServicesView({super.key});
@@ -390,7 +391,8 @@ class ServicesView extends StatelessWidget {
                       final htmlService =
                           Provider.of<HtmlService>(context, listen: false);
                       htmlService.loadFromUrl(url,
-                          switchToTab: HtmlService.sourceTab);
+                          switchToTab: HtmlService.sourceTab,
+                          consentMode: ConsentMode.leaveAlone);
                     },
             ),
           );

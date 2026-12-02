@@ -10,6 +10,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:view_source_vibe/widgets/media_browser.dart';
 import 'package:view_source_vibe/widgets/safe_network_svg.dart';
 import '../utils/font_url.dart';
+import 'package:view_source_vibe/models/settings.dart';
 
 class MediaView extends StatelessWidget {
   const MediaView({super.key});
@@ -210,7 +211,8 @@ class MediaView extends StatelessWidget {
                 final htmlService =
                     Provider.of<HtmlService>(context, listen: false);
                 htmlService.loadFromUrl(src,
-                    switchToTab: HtmlService.viewerTab);
+                    switchToTab: HtmlService.viewerTab,
+                    consentMode: ConsentMode.leaveAlone);
               },
         onLongPress: () {
           Clipboard.setData(ClipboardData(text: src));
@@ -261,7 +263,8 @@ class MediaView extends StatelessWidget {
                 final htmlService =
                     Provider.of<HtmlService>(context, listen: false);
                 htmlService.loadFromUrl(src,
-                    switchToTab: HtmlService.viewerTab);
+                    switchToTab: HtmlService.viewerTab,
+                    consentMode: ConsentMode.leaveAlone);
               },
         onLongPress: () {
           Clipboard.setData(ClipboardData(text: src));
