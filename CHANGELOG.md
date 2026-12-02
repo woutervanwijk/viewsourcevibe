@@ -4,6 +4,8 @@ All notable, user-facing changes to PageSleuth (formerly View Source Vibe) are d
 
 ## Unreleased
 
+## 2.1.0
+
 ### New
 - **Renamed to PageSleuth** (formerly View Source Vibe). Bundle IDs and the `viewsourcevibe://` URL scheme are unchanged, so existing installs update in place.
 - **Structure** tab (web pages in the browser): a wireframe of the rendered page in page proportions, coloured by owner (page, own frame, third party, advertising, social) or by element kind, with the heading outline, drawn over a full-page screenshot. Tap a box for its size, owner, source line and DOM subtree.
@@ -22,6 +24,7 @@ All notable, user-facing changes to PageSleuth (formerly View Source Vibe) are d
 ### Fixed
 - Redirect loop on cookie walls (e.g. nu.nl, ad.nl).
 - Source view in dark mode: plain text and tag brackets were drawn near-black and hard to read.
+- Settings: the Cookie banners dropdown now sits below its description, so its long labels no longer squeeze the text.
 
 ## 2.0.0
 
